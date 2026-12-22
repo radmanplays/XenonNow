@@ -21,10 +21,10 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $iso = Join-Path $env:RUNNER_TEMP 'vs2010-ultimate.iso'
-          $uri = 'https://archive.org/download/en_vs_2010_ult/en_visual_studio_2010_ultimate_x86_dvd_509116.iso'
+          $uri = 'https://archive.org/download/microsoft-visual-studio-2010-ultimate/Microsoft%20Visual%20Studio%202010%20Ultimate.iso'
           Invoke-WebRequest -Uri $uri -OutFile $iso
 
-          $expected = '602926C864FA1DDC087FEFB1ED952216DA4122D4DB774050D8E9373D3E4BFF98'
+          $expected = 'D75B2DF5DD9826E500F38363E2468456C85D99CF25485DEFF974C0E32122DED3'
           $actual = (Get-FileHash -Path $iso -Algorithm SHA256).Hash
           if ($actual -ne $expected) {
             throw "Visual Studio ISO checksum mismatch. Expected $expected, got $actual."
