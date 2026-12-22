@@ -1355,7 +1355,7 @@ Media* MediaCreate(const std::string& streamProxy, std::string& error) {
 	sockaddr_in local;
 	memset(&local, 0, sizeof(local));
 	local.sin_family = AF_INET;
-	local.sin_addr = m->proxyEnabled ? bindAddress : IN_ADDR();
+	local.sin_addr.s_addr = m->proxyEnabled ? bindAddress.s_addr : INADDR_ANY;
 	for (int attempt = 0; attempt < 20; attempt++) {
 		m->localPort = 50000 + (random + attempt * 7) % 10000;
 		local.sin_port = htons((u_short)m->localPort);
