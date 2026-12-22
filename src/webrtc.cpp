@@ -297,8 +297,35 @@ bool SetupSocks5Udp(Media* m, const Proxy& proxy, IN_ADDR& proxyAddress, IN_ADDR
 		return false;
 	}
 
-	// UDP ASSOCIATE: 0.0.0.0:0 asks the server to associate the UDP socket opened below.
-	const unsigned char request[10] = { 5, 3, 0, 1, 0, 0, 0, 0, 0, 0 };
+	// Bind the UDP socket before UDP ASSOCIATE so the request identifies the endpoint that will
+	// actually send datagrams. Some SOCKS5 servers reject a wildcard 0.0.0.0:0 client endpoint.
+	m->socket = OpenSocket(SOCK_DGRAM, IPPROTO_UDP);
+	if (m->socket == INVALID_SOCKET) {
+		error = "the media socket couldn't be created";
+		return false;
+	}
+	unsigned short random;
+	RandomBytes(&random, sizeof(random));
+	sockaddr_in udpLocal;
+	memset(&udpLocal, 0, sizeof(udpLocal));
+	udpLocal.sin_family = AF_INET;
+	udpLocal.sin_addr = bindAddress;
+	for (int attempt = 0; attempt < 20; attempt++) {
+		m->localPort = 50000 + (random + attempt * 7) % 10000;
+		udpLocal.sin_port = htons((u_short)m->localPort);
+		if (bind(m->socket, (sockaddr*)&udpLocal, sizeof(udpLocal)) == 0)
+			break;
+		m->localPort = 0;
+	}
+	if (!m->localPort) {
+		error = "no free UDP port for media";
+		return false;
+	}
+
+	// UDP ASSOCIATE: tell the proxy the exact local UDP endpoint used by this association.
+	unsigned char request[10] = { 5, 3, 0, 1, 0, 0, 0, 0, 0, 0 };
+	memcpy(&request[4], &bindAddress, 4);
+	Put16(&request[8], (unsigned int)m->localPort);
 	if (!SocketSendAll(m->controlSocket, request, sizeof(request)) || !SocketReceiveAll(m->controlSocket, reply, 4) ||
 		reply[0] != 5 || reply[1] != 0 || reply[2] != 0) {
 		error = "SOCKS5 UDP ASSOCIATE was refused or not supported";
@@ -1346,34 +1373,36 @@ Media* MediaCreate(const std::string& streamProxy, std::string& error) {
 			MediaDestroy(m);
 			return nullptr;
 		}
-	}
-	m->socket = OpenSocket(SOCK_DGRAM, IPPROTO_UDP);
-	if (m->socket == INVALID_SOCKET) {
-		error = "the media socket couldn't be created";
-		MediaDestroy(m);
-		return nullptr;
+	} else {
+		m->socket = OpenSocket(SOCK_DGRAM, IPPROTO_UDP);
+		if (m->socket == INVALID_SOCKET) {
+			error = "the media socket couldn't be created";
+			MediaDestroy(m);
+			return nullptr;
+		}
+		// A video keyframe arrives as one burst, ask for room for several
+		unsigned short random;
+		RandomBytes(&random, sizeof(random));
+		sockaddr_in local;
+		memset(&local, 0, sizeof(local));
+		local.sin_family = AF_INET;
+		local.sin_addr.s_addr = INADDR_ANY;
+		for (int attempt = 0; attempt < 20; attempt++) {
+			m->localPort = 50000 + (random + attempt * 7) % 10000;
+			local.sin_port = htons((u_short)m->localPort);
+			if (bind(m->socket, (sockaddr*)&local, sizeof(local)) == 0)
+				break;
+			m->localPort = 0;
+		}
+		if (!m->localPort) {
+			error = "no free UDP port for media";
+			MediaDestroy(m);
+			return nullptr;
+		}
 	}
 	// A video keyframe arrives as one burst, ask for room for several
 	int wanted = 1024 * 1024;
 	setsockopt(m->socket, SOL_SOCKET, SO_RCVBUF, (const char*)&wanted, sizeof(wanted));
-	unsigned short random;
-	RandomBytes(&random, sizeof(random));
-	sockaddr_in local;
-	memset(&local, 0, sizeof(local));
-	local.sin_family = AF_INET;
-	local.sin_addr.s_addr = m->proxyEnabled ? bindAddress.s_addr : INADDR_ANY;
-	for (int attempt = 0; attempt < 20; attempt++) {
-		m->localPort = 50000 + (random + attempt * 7) % 10000;
-		local.sin_port = htons((u_short)m->localPort);
-		if (bind(m->socket, (sockaddr*)&local, sizeof(local)) == 0)
-			break;
-		m->localPort = 0;
-	}
-	if (!m->localPort) {
-		error = "no free UDP port for media";
-		MediaDestroy(m);
-		return nullptr;
-	}
 	u_long nonBlocking = 1;
 	ioctlsocket(m->socket, FIONBIO, &nonBlocking);
 	int bufferSize = 0, optionLength = sizeof(bufferSize);
