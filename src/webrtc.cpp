@@ -267,8 +267,8 @@ bool SetupSocks5Udp(Media* m, const Proxy& proxy, IN_ADDR& proxyAddress, IN_ADDR
 	bindAddress = local.sin_addr;
 
 	// Offer exactly the authentication method that matches the configured credentials.
-	if (!proxy.user.empty() && (proxy.user.size() > 255 || proxy.password.size() > 255)) {
-		error = "SOCKS5 username and password must each be 255 bytes or fewer";
+	if (!proxy.user.empty() && (proxy.user.size() > 255 || proxy.password.empty() || proxy.password.size() > 255)) {
+		error = "SOCKS5 username must be 1-255 bytes and password must be 1-255 bytes";
 		return false;
 	}
 	const unsigned char hello[3] = { 5, 1, (unsigned char)(proxy.user.empty() ? 0 : 2) };
