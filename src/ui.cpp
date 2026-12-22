@@ -1093,7 +1093,7 @@ const char* RowNote(SettingsRowId row) {
 				"starting games.";
 		else
 			note = "Game lists and starting games go through " + std::string(proxy.type == PROXY_SOCKS5 ? "the SOCKS5 "
-				"proxy " : "the proxy ") + proxy.host + ". Sign-in and the stream itself connect directly.";
+				"proxy " : "the proxy ") + proxy.host + ". Sign-in stays direct; stream routing is controlled separately under Stream.";
 		return note.c_str();
 	}
 	case ROW_CONNECT: {
