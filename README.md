@@ -48,7 +48,7 @@ in software, with (half) hand-written VMX128 code for the hottest parts of the d
   requests use it; sign-in and the stream stay direct.
 - **Stream proxy:** use a SOCKS5 proxy with UDP relay, set the same `proxy=socks5://host:port` address, then turn on
   Settings → Stream → Stream proxy. WebRTC media packets use SOCKS5 UDP ASSOCIATE; sign-in and signalling remain
-  direct. HTTP-only proxies cannot carry the stream.
+  direct. The relay must provide an IPv4 address; HTTP-only proxies and IPv6-only UDP relays are unsupported.
 - **Optional updates:** XenonNow tells you when a new version is out, and Settings → Account → Update XenonNow
   installs it and restarts. Nothing installs unless you choose it, and Check for updates turns the check off.
 
