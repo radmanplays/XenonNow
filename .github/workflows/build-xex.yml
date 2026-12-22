@@ -9,38 +9,103 @@ permissions:
 
 jobs:
   build:
-    # The Xbox 360 XDK is proprietary and cannot be installed on a GitHub-hosted
-    # runner. Register a Windows self-hosted runner with the custom "xdk" label
-    # and install the XDK (Jul12 TechPreview compiler) on it.
-    runs-on: [self-hosted, Windows, XDK]
-
-    env:
-      XDK: ${{ vars.XDK_PATH }}
+    runs-on: windows-2022
+    timeout-minutes: 360
 
     steps:
       - name: Check out source
         uses: actions/checkout@v4
 
+      - name: Install Visual Studio 2010 Ultimate
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $iso = Join-Path $env:RUNNER_TEMP 'vs2010-ultimate.iso'
+          $uri = 'https://archive.org/download/microsoft-visual-studio-2010-ultimate/Microsoft%20Visual%20Studio%202010%20Ultimate.iso'
+          Invoke-WebRequest -Uri $uri -OutFile $iso
+
+          $expected = '602926C864FA1DDC087FEFB1ED952216DA4122D4DB774050D8E9373D3E4BFF98'
+          $actual = (Get-FileHash -Path $iso -Algorithm SHA256).Hash
+          if ($actual -ne $expected) {
+            throw "Visual Studio ISO checksum mismatch. Expected $expected, got $actual."
+          }
+
+          $mounted = Mount-DiskImage -ImagePath $iso -PassThru
+          try {
+            $drive = ($mounted | Get-Volume).DriveLetter
+            if (-not $drive) { throw 'Could not determine the mounted Visual Studio ISO drive letter.' }
+            $setup = "${drive}:\setup.exe"
+            if (-not (Test-Path $setup)) { throw "Visual Studio setup.exe not found at $setup" }
+
+            # No product key is supplied. The installer decides whether this
+            # media supports installation in its unactivated/trial state.
+            $log = Join-Path $env:RUNNER_TEMP 'vs2010-install.log'
+            $process = Start-Process -FilePath $setup -ArgumentList @('/q', '/norestart', '/log', $log) -Wait -PassThru
+            if ($process.ExitCode -notin @(0, 3010)) {
+              throw "Visual Studio 2010 setup failed with exit code $($process.ExitCode). See $log"
+            }
+          }
+          finally {
+            Dismount-DiskImage -ImagePath $iso -ErrorAction SilentlyContinue
+            Remove-Item -Path $iso -Force -ErrorAction SilentlyContinue
+          }
+
+      - name: Download and install Xbox 360 SDK 21256.3
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sdk = Join-Path $env:RUNNER_TEMP 'XBOX360-SDK-21256.3.exe'
+          $uri = 'https://archive.org/download/xbox-360-sdk-21256.3_202204/XBOX360%20SDK%2021256.3.zip/XBOX360%20SDK%2021256.3.exe'
+          Invoke-WebRequest -Uri $uri -OutFile $sdk
+
+          $expected = 'EFEC946C7B4436D53A6C41BB6BCFF8373387EC97557E92F0EF672C85EADC4BC7'
+          $actual = (Get-FileHash -Path $sdk -Algorithm SHA256).Hash
+          if ($actual -ne $expected) {
+            throw "Xbox 360 SDK checksum mismatch. Expected $expected, got $actual."
+          }
+
+          # The XDK installer is an older self-extracting InstallShield package.
+          # /s runs it silently and /sms keeps the parent process alive until
+          # the installation has finished.
+          $process = Start-Process -FilePath $sdk -ArgumentList @('/s', '/sms') -Wait -PassThru
+          if ($process.ExitCode -notin @(0, 3010)) {
+            throw "Xbox 360 SDK setup failed with exit code $($process.ExitCode)."
+          }
+          Remove-Item -Path $sdk -Force
+
+      - name: Locate and verify Xbox 360 XDK
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $candidates = @(
+            $env:XEDK,
+            $env:XDK,
+            'D:\XDK\full\XDK',
+            (Join-Path $env:ProgramFiles 'Microsoft Xbox 360 SDK'),
+            (Join-Path ${env:ProgramFiles(x86)} 'Microsoft Xbox 360 SDK')
+          ) | Where-Object { $_ }
+
+          $xdk = $null
+          foreach ($candidate in $candidates) {
+            $compiler = Join-Path $candidate 'TechPreview\Jul12Compiler\bin\win32\cl.exe'
+            $imagexex = Join-Path $candidate 'bin\win32\imagexex.exe'
+            if ((Test-Path $compiler) -and (Test-Path $imagexex)) {
+              $xdk = $candidate
+              break
+            }
+          }
+
+          if (-not $xdk) {
+            throw 'The XDK installer completed, but the expected Jul12 compiler and imagexex.exe were not found. Check the installer log/output and the installed XDK layout.'
+          }
+
+          "XDK=$xdk" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "Using Xbox 360 XDK at $xdk"
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.x"
-
-      - name: Verify Xbox 360 XDK
-        shell: pwsh
-        run: |
-          if (-not $env:XDK) {
-            $env:XDK = 'D:\XDK\full\XDK'
-            "XDK=$env:XDK" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          }
-          $compiler = Join-Path $env:XDK 'TechPreview\Jul12Compiler\bin\win32\cl.exe'
-          $imagexex = Join-Path $env:XDK 'bin\win32\imagexex.exe'
-          if (-not (Test-Path $compiler)) {
-            throw "Xbox 360 XDK compiler not found: $compiler. Set the repository variable XDK_PATH or install the XDK at D:\XDK\full\XDK."
-          }
-          if (-not (Test-Path $imagexex)) {
-            throw "imagexex.exe not found: $imagexex"
-          }
 
       - name: Fetch and patch dependencies
         shell: cmd
