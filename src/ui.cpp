@@ -124,8 +124,8 @@ int keyRow = 1, keyColumn;
 // Settings: categories, then the rows of the open one. The developer rows go away with GFN_DEVELOPER_OPTIONS 0.
 enum SettingsRowId { ROW_RESOLUTION, ROW_FPS, ROW_BITRATE, ROW_DEBLOCKING, ROW_THREADS, ROW_RECORD, ROW_BENCHMARK,
 	ROW_SCREENSHOTS, ROW_SIGN_OUT, ROW_UPDATE, ROW_UPDATE_CHECK, ROW_LOGGING, ROW_PROXY, ROW_SYNC, ROW_CONNECT,
-	ROW_SERVER };
-const SettingsRowId SETTINGS_ROW_IDS[] = { ROW_RESOLUTION, ROW_FPS, ROW_BITRATE, ROW_SERVER, ROW_DEBLOCKING, ROW_THREADS,
+	ROW_SERVER, ROW_STREAM_PROXY };
+const SettingsRowId SETTINGS_ROW_IDS[] = { ROW_RESOLUTION, ROW_FPS, ROW_BITRATE, ROW_SERVER, ROW_STREAM_PROXY, ROW_DEBLOCKING, ROW_THREADS,
 #if GFN_DEVELOPER_OPTIONS
 	ROW_RECORD, ROW_BENCHMARK, ROW_SCREENSHOTS,
 #endif
@@ -136,7 +136,7 @@ int settingsCategory, settingsRow;
 Settings settings;
 
 int CategoryOf(SettingsRowId row) {
-	return row <= ROW_BITRATE || row == ROW_SERVER ? 0 : row >= ROW_SIGN_OUT ? 2 : 1;
+	return row <= ROW_BITRATE || row == ROW_SERVER || row == ROW_STREAM_PROXY ? 0 : row >= ROW_SIGN_OUT ? 2 : 1;
 }
 
 bool DeveloperRow(SettingsRowId row) {
@@ -974,9 +974,9 @@ std::string ServerChoice() {
 const char* RowName(SettingsRowId row) {
 	static const char* const names[] = { "Resolution", "Frame rate", "Max bitrate", "Deblocking", "Decoder threads",
 		"Record next game", "Decoder benchmark", "Screenshot button", "Sign out", "Update XenonNow", "Check for updates", "Detailed logging",
-		"API proxy", "Sync library", "Connect account", "Server" };
+		"API proxy", "Sync library", "Connect account", "Server", "Stream proxy" };
 	// One name per SettingsRowId, in its order
-	static_assert(sizeof(names) / sizeof(names[0]) == ROW_SERVER + 1, "a settings row has no name");
+	static_assert(sizeof(names) / sizeof(names[0]) == ROW_STREAM_PROXY + 1, "a settings row has no name");
 	return names[row];
 }
 
@@ -1001,6 +1001,7 @@ std::string RowValue(SettingsRowId row) {
 	case ROW_SYNC: return "Sync";
 	case ROW_CONNECT: return "Open";
 	case ROW_SERVER: return ServerChoice().empty() ? "Auto" : ServerChoice();
+	case ROW_STREAM_PROXY: return settings.streamProxy ? "On" : "Off";
 	case ROW_UPDATE: {
 		if (!settings.checkUpdates)
 			return "Checks are off";
@@ -1064,6 +1065,19 @@ const char* RowNote(SettingsRowId row) {
 	case ROW_LOGGING:
 		return "Adds network and video details to XenonNow.log while you play. Turn it on when asked for help, play "
 			"until the problem happens, then send XenonNow.log and XenonNow.previous.log.";
+	case ROW_STREAM_PROXY: {
+		Proxy proxy;
+		std::string error;
+		if (settings.proxy.empty())
+			return "Add proxy=socks5://host:port to settings.txt in the XenonNow folder. Stream proxy needs SOCKS5 UDP relay.";
+		if (!ProxyParse(settings.proxy, proxy, error) || proxy.type != PROXY_SOCKS5)
+			return "Stream proxy needs a valid SOCKS5 address. HTTP proxies cannot carry the WebRTC UDP stream.";
+		static std::string note;
+		note = settings.streamProxy ? "On: WebRTC ICE, DTLS, video, audio and feedback packets use " + proxy.host +
+			" through SOCKS5 UDP ASSOCIATE." : "Off: the stream connects directly. Turn on to route WebRTC UDP through " +
+			proxy.host + ".";
+		return note.c_str();
+	}
 	case ROW_PROXY: {
 		// The address without a login in it, which may be someone's password
 		static std::string note;
@@ -1142,9 +1156,10 @@ void SettingsRow(SettingsRowId row, float y, bool on) {
 	Text(x + 24, y + 17, LABEL, RowName(row), row == ROW_SIGN_OUT ? DANGER : TEXT);
 	std::string value = RowValue(row);
 	if (row == ROW_RECORD || row == ROW_SCREENSHOTS || row == ROW_UPDATE_CHECK || row == ROW_LOGGING ||
-		row == ROW_PROXY) {
+		row == ROW_PROXY || row == ROW_STREAM_PROXY) {
 		Toggle(x + w - 88, y + 18, row == ROW_RECORD ? settings.record : row == ROW_SCREENSHOTS ? settings.screenshots :
-			row == ROW_LOGGING ? settings.detailedLog : row == ROW_PROXY ? settings.useProxy : settings.checkUpdates);
+			row == ROW_LOGGING ? settings.detailedLog : row == ROW_PROXY ? settings.useProxy :
+			row == ROW_STREAM_PROXY ? settings.streamProxy : settings.checkUpdates);
 	} else if (row == ROW_UPDATE) {
 		bool ready = settings.checkUpdates && UpdateInstallable();
 		TextRight(x + w - 24, y + 17, ready ? LABEL_BOLD : LABEL, value.c_str(), ready ? ACCENT : MUTED);
@@ -1872,7 +1887,7 @@ void SettingsInput(WORD pressed) {
 	}
 	SettingsRowId row = SETTINGS_ROW_IDS[settingsRow];
 	int step = (pressed & XINPUT_GAMEPAD_DPAD_RIGHT) ? 1 : (pressed & XINPUT_GAMEPAD_DPAD_LEFT) ? -1 : 0;
-	if ((pressed & XINPUT_GAMEPAD_A) && (row < ROW_BENCHMARK || row == ROW_SCREENSHOTS))
+	if ((pressed & XINPUT_GAMEPAD_A) && (row < ROW_BENCHMARK || row == ROW_SCREENSHOTS || row == ROW_STREAM_PROXY))
 		step = 1;
 	if (step) {
 		switch (row) {
@@ -1930,6 +1945,16 @@ void SettingsInput(WORD pressed) {
 	}
 	if (row == ROW_LOGGING && (step || (pressed & XINPUT_GAMEPAD_A)))
 		settings.detailedLog = !settings.detailedLog;
+	if (row == ROW_STREAM_PROXY && (step || (pressed & XINPUT_GAMEPAD_A))) {
+		Proxy proxy;
+		std::string error;
+		if (ProxyParse(settings.proxy, proxy, error) && proxy.type == PROXY_SOCKS5)
+			settings.streamProxy = !settings.streamProxy;
+		else {
+			settings.streamProxy = false;
+			Log("Stream proxy: set proxy=socks5://host:port in settings.txt first");
+		}
+	}
 	// Only with an address in settings.txt; the next request already uses the change
 	if (row == ROW_PROXY && (step || (pressed & XINPUT_GAMEPAD_A)) && (settings.useProxy || !settings.proxy.empty())) {
 		settings.useProxy = !settings.useProxy;
