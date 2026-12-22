@@ -1,0 +1,67 @@
+name: Build Xbox 360 XEX
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # The Xbox 360 XDK is proprietary and cannot be installed on a GitHub-hosted
+    # runner. Register a Windows self-hosted runner with the custom "xdk" label
+    # and install the XDK (Jul12 TechPreview compiler) on it.
+    runs-on: [self-hosted, Windows, XDK]
+
+    env:
+      XDK: ${{ vars.XDK_PATH }}
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+
+      - name: Verify Xbox 360 XDK
+        shell: pwsh
+        run: |
+          if (-not $env:XDK) {
+            $env:XDK = 'D:\XDK\full\XDK'
+            "XDK=$env:XDK" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          }
+          $compiler = Join-Path $env:XDK 'TechPreview\Jul12Compiler\bin\win32\cl.exe'
+          $imagexex = Join-Path $env:XDK 'bin\win32\imagexex.exe'
+          if (-not (Test-Path $compiler)) {
+            throw "Xbox 360 XDK compiler not found: $compiler. Set the repository variable XDK_PATH or install the XDK at D:\XDK\full\XDK."
+          }
+          if (-not (Test-Path $imagexex)) {
+            throw "imagexex.exe not found: $imagexex"
+          }
+
+      - name: Fetch and patch dependencies
+        shell: cmd
+        run: tools\fetch_deps.cmd
+
+      - name: Build FFmpeg
+        shell: pwsh
+        run: python -I tools/build_ffmpeg.py
+
+      - name: Build Opus
+        shell: pwsh
+        run: python -I tools/build_opus.py
+
+      - name: Build XEX
+        shell: cmd
+        run: build.cmd
+
+      - name: Upload XenonNow.xex
+        uses: actions/upload-artifact@v4
+        with:
+          name: XenonNow-xex
+          path: build/XenonNow.xex
+          if-no-files-found: error
+          retention-days: 14
