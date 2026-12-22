@@ -255,6 +255,9 @@ bool SetupSocks5Udp(Media* m, const Proxy& proxy, IN_ADDR& proxyAddress, IN_ADDR
 	DWORD timeout = 10000;
 	setsockopt(m->controlSocket, SOL_SOCKET, SO_RCVTIMEO, (const char*)&timeout, sizeof(timeout));
 	setsockopt(m->controlSocket, SOL_SOCKET, SO_SNDTIMEO, (const char*)&timeout, sizeof(timeout));
+	// SOCKS5 keeps the UDP association alive for as long as this TCP control connection stays open.
+	BOOL keepAlive = TRUE;
+	setsockopt(m->controlSocket, SOL_SOCKET, SO_KEEPALIVE, (const char*)&keepAlive, sizeof(keepAlive));
 	sockaddr_in local;
 	int localLength = sizeof(local);
 	if (getsockname(m->controlSocket, (sockaddr*)&local, &localLength) == SOCKET_ERROR) {
@@ -263,10 +266,13 @@ bool SetupSocks5Udp(Media* m, const Proxy& proxy, IN_ADDR& proxyAddress, IN_ADDR
 	}
 	bindAddress = local.sin_addr;
 
-	// Offer no-auth, or username/password when the proxy address contains credentials.
-	unsigned char hello[4] = { 5, 1, (unsigned char)(proxy.user.empty() ? 0 : 2), 0 };
-	hello[1] = 1;
-	if (!SocketSendAll(m->controlSocket, hello, 3)) {
+	// Offer exactly the authentication method that matches the configured credentials.
+	if (!proxy.user.empty() && (proxy.user.size() > 255 || proxy.password.size() > 255)) {
+		error = "SOCKS5 username and password must each be 255 bytes or fewer";
+		return false;
+	}
+	const unsigned char hello[3] = { 5, 1, (unsigned char)(proxy.user.empty() ? 0 : 2) };
+	if (!SocketSendAll(m->controlSocket, hello, sizeof(hello))) {
 		error = "couldn't send the SOCKS5 greeting";
 		return false;
 	}
@@ -282,11 +288,11 @@ bool SetupSocks5Udp(Media* m, const Proxy& proxy, IN_ADDR& proxyAddress, IN_ADDR
 		auth += (char)proxy.password.size();
 		auth += proxy.password;
 		if (!SocketSendAll(m->controlSocket, (const unsigned char*)auth.data(), auth.size()) ||
-			!SocketReceiveAll(m->controlSocket, reply, 2) || reply[1] != 0) {
+			!SocketReceiveAll(m->controlSocket, reply, 2) || reply[0] != 1 || reply[1] != 0) {
 			error = "SOCKS5 username/password authentication failed";
 			return false;
 		}
-	} else if (reply[1] != 0) {
+	} else if (reply[1] != (proxy.user.empty() ? 0 : 2)) {
 		error = "SOCKS5 proxy selected an unsupported authentication method";
 		return false;
 	}
@@ -294,7 +300,7 @@ bool SetupSocks5Udp(Media* m, const Proxy& proxy, IN_ADDR& proxyAddress, IN_ADDR
 	// UDP ASSOCIATE: 0.0.0.0:0 asks the server to associate the UDP socket opened below.
 	const unsigned char request[10] = { 5, 3, 0, 1, 0, 0, 0, 0, 0, 0 };
 	if (!SocketSendAll(m->controlSocket, request, sizeof(request)) || !SocketReceiveAll(m->controlSocket, reply, 4) ||
-		reply[0] != 5 || reply[1] != 0) {
+		reply[0] != 5 || reply[1] != 0 || reply[2] != 0) {
 		error = "SOCKS5 UDP ASSOCIATE was refused or not supported";
 		return false;
 	}
@@ -1470,15 +1476,26 @@ bool MediaPoll(Media* m, unsigned int timeoutMs) {
 		fd_set readable;
 		FD_ZERO(&readable);
 		FD_SET(m->socket, &readable);
+		if (m->proxyEnabled)
+			FD_SET(m->controlSocket, &readable);
 		timeval wait = { 0, (long)((left < 10 ? left : 10) * 1000) };
 		// The longest time nothing was read: packets pile up in the socket buffer meanwhile
 		DWORD before = Ms();
 		if (m->lastRead && before - m->lastRead > m->peaks.stallMs)
 			m->peaks.stallMs = before - m->lastRead;
-		if (select(0, &readable, NULL, NULL, &wait) > 0) {
+		int ready = select(0, &readable, NULL, NULL, &wait);
+		if (ready > 0) {
+			if (m->proxyEnabled && FD_ISSET(m->controlSocket, &readable)) {
+				char probe;
+				int controlRead = recv(m->controlSocket, &probe, 1, MSG_PEEK);
+				if (controlRead <= 0)
+					Fail(m, "SOCKS5 control connection closed; UDP association is no longer available");
+				else
+					Fail(m, "unexpected data received on the SOCKS5 control connection");
+			}
 			section = Ms();
 			unsigned int batch = 0;
-			while (true) {
+			while (FD_ISSET(m->socket, &readable)) {
 				sockaddr_in from;
 				int fromLength = sizeof(from);
 				int received = recvfrom(m->socket, (char*)buffer, sizeof(buffer), 0, (sockaddr*)&from, &fromLength);
