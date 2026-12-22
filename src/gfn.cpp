@@ -1243,7 +1243,7 @@ bool RunMedia(Signaling& sig, const std::string& host, Media*& media) {
 	Log("Offer: video PT %d (rtx %d), audio PT %d, media port %d, %u sections, transport-cc id %d", offer.videoPt, offer.rtxPt,
 		offer.audioPt, offer.port, (unsigned)offer.kinds.size(), offer.twccId);
 	UiSetStatus("Setting up the stream");
-	media = MediaCreate(error);
+	media = MediaCreate(settings.streamProxy ? settings.proxy : std::string(), error);
 	if (!media) {
 		Log("Media: %s", error.c_str());
 		return false;
@@ -1284,13 +1284,19 @@ bool RunMedia(Signaling& sig, const std::string& host, Media*& media) {
 	WriteFileString("game:\\answer.sdp", answerSdp);
 	SignalingSendPeer(sig, "{\"type\":\"answer\",\"sdp\":" + JsonQuote(answerSdp) + ",\"nvstSdp\":" +
 		JsonQuote(BuildNvstSdp(offer, answer)) + "}");
-	char candidate[96];
-	_snprintf(candidate, sizeof(candidate), "candidate:1 1 UDP 2122260223 %s %d typ host", AddressText(NetLocalAddress()).c_str(),
-		MediaLocalPort(media));
-	candidate[sizeof(candidate) - 1] = 0;
-	SignalingSendPeer(sig, std::string("{\"candidate\":") + JsonQuote(candidate) + ",\"sdpMid\":" + JsonQuote(offer.mids[0]) +
-		",\"sdpMLineIndex\":0,\"usernameFragment\":" + JsonQuote(answer.ufrag) + "}");
-	Log("Answer sent, our candidate %s", candidate + 10);
+	if (!MediaUsingProxy(media)) {
+		char candidate[96];
+		_snprintf(candidate, sizeof(candidate), "candidate:1 1 UDP 2122260223 %s %d typ host", AddressText(NetLocalAddress()).c_str(),
+			MediaLocalPort(media));
+		candidate[sizeof(candidate) - 1] = 0;
+		SignalingSendPeer(sig, std::string("{\"candidate\":") + JsonQuote(candidate) + ",\"sdpMid\":" + JsonQuote(offer.mids[0]) +
+			",\"sdpMLineIndex\":0,\"usernameFragment\":" + JsonQuote(answer.ufrag) + "}");
+		Log("Answer sent, our candidate %s", candidate + 10);
+	} else {
+		// With a SOCKS5 relay the console's LAN candidate is unreachable to the peer. The ICE check sent
+		// through the relay lets the ICE-lite peer learn the relay's observed address as a peer-reflexive candidate.
+		Log("Stream proxy active: relying on the proxied ICE check instead of advertising the console's LAN candidate");
+	}
 
 	IN_ADDR server;
 	if (!AddressFromHost(host, server) && !NetResolve(host, server, error)) {
