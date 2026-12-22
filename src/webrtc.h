@@ -26,7 +26,8 @@ struct MediaPeaks {
 };
 
 // Generates the DTLS certificate and ICE credentials and binds the socket, before the answer is written
-Media* MediaCreate(std::string& error);
+Media* MediaCreate(const std::string& streamProxy, std::string& error);
+bool MediaUsingProxy(Media* media);
 const std::string& MediaUfrag(Media* media);
 const std::string& MediaPwd(Media* media);
 const std::string& MediaFingerprint(Media* media);
