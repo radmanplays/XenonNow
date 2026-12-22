@@ -77,8 +77,10 @@ struct Missing {
 }  // namespace
 
 struct Media {
-	SOCKET socket;
+	SOCKET socket, controlSocket;
 	int localPort;
+	bool proxyEnabled;
+	sockaddr_in relay;
 	std::string ufrag, pwd, fingerprint;
 	std::string remoteUfrag, remotePwd, remoteFingerprint;
 	int videoPt, rtxPt, audioPt;
@@ -207,8 +209,193 @@ void Fail(Media* m, const std::string& why) {
 	}
 }
 
-void SendTo(Media* m, const unsigned char* data, size_t length, const sockaddr_in& to) {
-	sendto(m->socket, (const char*)data, (int)length, 0, (const sockaddr*)&to, sizeof(to));
+bool SocketSendAll(SOCKET socket, const unsigned char* data, size_t length) {
+	size_t sent = 0;
+	while (sent < length) {
+		int n = send(socket, (const char*)data + sent, (int)(length - sent), 0);
+		if (n <= 0)
+			return false;
+		sent += n;
+	}
+	return true;
+}
+
+bool SocketReceiveAll(SOCKET socket, unsigned char* data, size_t length) {
+	size_t received = 0;
+	while (received < length) {
+		int n = recv(socket, (char*)data + received, (int)(length - received), 0);
+		if (n <= 0)
+			return false;
+		received += n;
+	}
+	return true;
+}
+
+// Opens a SOCKS5 UDP association. The TCP control socket must stay open for the life of the relay.
+bool SetupSocks5Udp(Media* m, const Proxy& proxy, IN_ADDR& proxyAddress, IN_ADDR& bindAddress, std::string& error) {
+	if (!NetResolve(proxy.host, proxyAddress, error))
+		return false;
+	m->controlSocket = OpenSocket(SOCK_STREAM, IPPROTO_TCP);
+	if (m->controlSocket == INVALID_SOCKET) {
+		error = "couldn't create the SOCKS5 control socket";
+		return false;
+	}
+	sockaddr_in server;
+	memset(&server, 0, sizeof(server));
+	server.sin_family = AF_INET;
+	server.sin_addr = proxyAddress;
+	server.sin_port = htons((u_short)proxy.port);
+	if (connect(m->controlSocket, (sockaddr*)&server, sizeof(server)) == SOCKET_ERROR) {
+		char message[128];
+		_snprintf(message, sizeof(message), "couldn't connect to SOCKS5 proxy (%d)", WSAGetLastError());
+		message[sizeof(message) - 1] = 0;
+		error = message;
+		return false;
+	}
+	DWORD timeout = 10000;
+	setsockopt(m->controlSocket, SOL_SOCKET, SO_RCVTIMEO, (const char*)&timeout, sizeof(timeout));
+	setsockopt(m->controlSocket, SOL_SOCKET, SO_SNDTIMEO, (const char*)&timeout, sizeof(timeout));
+	// SOCKS5 keeps the UDP association alive for as long as this TCP control connection stays open.
+	BOOL keepAlive = TRUE;
+	setsockopt(m->controlSocket, SOL_SOCKET, SO_KEEPALIVE, (const char*)&keepAlive, sizeof(keepAlive));
+	sockaddr_in local;
+	int localLength = sizeof(local);
+	if (getsockname(m->controlSocket, (sockaddr*)&local, &localLength) == SOCKET_ERROR) {
+		error = "couldn't read the local SOCKS5 connection address";
+		return false;
+	}
+	bindAddress = local.sin_addr;
+
+	// Offer exactly the authentication method that matches the configured credentials.
+	if (!proxy.user.empty() && (proxy.user.size() > 255 || proxy.password.empty() || proxy.password.size() > 255)) {
+		error = "SOCKS5 username must be 1-255 bytes and password must be 1-255 bytes";
+		return false;
+	}
+	const unsigned char hello[3] = { 5, 1, (unsigned char)(proxy.user.empty() ? 0 : 2) };
+	if (!SocketSendAll(m->controlSocket, hello, sizeof(hello))) {
+		error = "couldn't send the SOCKS5 greeting";
+		return false;
+	}
+	unsigned char reply[262];
+	if (!SocketReceiveAll(m->controlSocket, reply, 2) || reply[0] != 5) {
+		error = "no SOCKS5 greeting response";
+		return false;
+	}
+	if (reply[1] == 2 && !proxy.user.empty()) {
+		std::string auth(1, '\x01');
+		auth += (char)proxy.user.size();
+		auth += proxy.user;
+		auth += (char)proxy.password.size();
+		auth += proxy.password;
+		if (!SocketSendAll(m->controlSocket, (const unsigned char*)auth.data(), auth.size()) ||
+			!SocketReceiveAll(m->controlSocket, reply, 2) || reply[0] != 1 || reply[1] != 0) {
+			error = "SOCKS5 username/password authentication failed";
+			return false;
+		}
+	} else if (reply[1] != (proxy.user.empty() ? 0 : 2)) {
+		error = "SOCKS5 proxy selected an unsupported authentication method";
+		return false;
+	}
+
+	// Bind the UDP socket before UDP ASSOCIATE so the request identifies the endpoint that will
+	// actually send datagrams. Some SOCKS5 servers reject a wildcard 0.0.0.0:0 client endpoint.
+	m->socket = OpenSocket(SOCK_DGRAM, IPPROTO_UDP);
+	if (m->socket == INVALID_SOCKET) {
+		error = "the media socket couldn't be created";
+		return false;
+	}
+	unsigned short random;
+	RandomBytes(&random, sizeof(random));
+	sockaddr_in udpLocal;
+	memset(&udpLocal, 0, sizeof(udpLocal));
+	udpLocal.sin_family = AF_INET;
+	udpLocal.sin_addr = bindAddress;
+	for (int attempt = 0; attempt < 20; attempt++) {
+		m->localPort = 50000 + (random + attempt * 7) % 10000;
+		udpLocal.sin_port = htons((u_short)m->localPort);
+		if (bind(m->socket, (sockaddr*)&udpLocal, sizeof(udpLocal)) == 0)
+			break;
+		m->localPort = 0;
+	}
+	if (!m->localPort) {
+		error = "no free UDP port for media";
+		return false;
+	}
+
+	// UDP ASSOCIATE: tell the proxy the exact local UDP endpoint used by this association.
+	unsigned char request[10] = { 5, 3, 0, 1, 0, 0, 0, 0, 0, 0 };
+	memcpy(&request[4], &bindAddress, 4);
+	Put16(&request[8], (unsigned int)m->localPort);
+	if (!SocketSendAll(m->controlSocket, request, sizeof(request)) || !SocketReceiveAll(m->controlSocket, reply, 4) ||
+		reply[0] != 5 || reply[1] != 0 || reply[2] != 0) {
+		error = "SOCKS5 UDP ASSOCIATE was refused or not supported";
+		return false;
+	}
+	memset(&m->relay, 0, sizeof(m->relay));
+	m->relay.sin_family = AF_INET;
+	if (reply[3] == 1) {
+		if (!SocketReceiveAll(m->controlSocket, reply, 6)) {
+			error = "incomplete SOCKS5 UDP relay address";
+			return false;
+		}
+		memcpy(&m->relay.sin_addr, reply, 4);
+		m->relay.sin_port = htons((u_short)((reply[4] << 8) | reply[5]));
+	} else if (reply[3] == 3) {
+		if (!SocketReceiveAll(m->controlSocket, reply, 1)) {
+			error = "incomplete SOCKS5 UDP relay host";
+			return false;
+		}
+		unsigned int n = reply[0];
+		if (!n || n > 255 || !SocketReceiveAll(m->controlSocket, reply, n + 2)) {
+			error = "invalid SOCKS5 UDP relay host";
+			return false;
+		}
+		std::string host((const char*)reply, n);
+		if (!NetResolve(host, m->relay.sin_addr, error))
+			return false;
+		m->relay.sin_port = htons((u_short)((reply[n] << 8) | reply[n + 1]));
+	} else {
+		error = "SOCKS5 returned an unsupported IPv6 UDP relay address";
+		return false;
+	}
+	if (m->relay.sin_addr.s_addr == INADDR_ANY)
+		m->relay.sin_addr = proxyAddress;
+	if (!m->relay.sin_port) {
+		error = "SOCKS5 returned an invalid UDP relay port";
+		return false;
+	}
+	m->proxyEnabled = true;
+	Log("Stream SOCKS5 UDP relay at %u.%u.%u.%u:%u",
+		m->relay.sin_addr.S_un.S_un_b.s_b1, m->relay.sin_addr.S_un.S_un_b.s_b2,
+		m->relay.sin_addr.S_un.S_un_b.s_b3, m->relay.sin_addr.S_un.S_un_b.s_b4, ntohs(m->relay.sin_port));
+	return true;
+}
+
+bool SendTo(Media* m, const unsigned char* data, size_t length, const sockaddr_in& to) {
+	if (!m->proxyEnabled) {
+		if (sendto(m->socket, (const char*)data, (int)length, 0, (const sockaddr*)&to, sizeof(to)) == SOCKET_ERROR) {
+			Fail(m, "UDP send failed");
+			return false;
+		}
+		return true;
+	}
+	if (length > 4000) {
+		Fail(m, "WebRTC datagram is too large for SOCKS5 UDP");
+		return false;
+	}
+	std::vector<unsigned char> packet(length + 10);
+	packet[0] = packet[1] = packet[2] = 0;    // RSV, FRAG
+	packet[3] = 1;                            // IPv4 destination
+	memcpy(&packet[4], &to.sin_addr, 4);
+	Put16(&packet[8], ntohs(to.sin_port));
+	memcpy(&packet[10], data, length);
+	int sent = sendto(m->socket, (const char*)packet.data(), (int)packet.size(), 0,
+		(const sockaddr*)&m->relay, sizeof(m->relay));
+	if (sent != (int)packet.size()) {
+		Fail(m, "SOCKS5 UDP relay send failed");
+		return false;
+	}
+	return true;
 }
 
 // ---- STUN ----
@@ -369,8 +556,7 @@ int TimerGet(void* context) {
 
 int DtlsSend(void* context, const unsigned char* data, size_t length) {
 	Media* m = (Media*)context;
-	SendTo(m, data, length, m->target);
-	return (int)length;
+	return SendTo(m, data, length, m->target) ? (int)length : MBEDTLS_ERR_SSL_INTERNAL_ERROR;
 }
 
 int DtlsReceive(void* context, unsigned char* buffer, size_t length) {
@@ -1087,9 +1273,12 @@ bool CreateCertificate(Media* m, std::string& error) {
 
 }  // namespace
 
-Media* MediaCreate(std::string& error) {
+Media* MediaCreate(const std::string& streamProxy, std::string& error) {
 	Media* m = new Media;
 	m->socket = INVALID_SOCKET;
+	m->controlSocket = INVALID_SOCKET;
+	m->proxyEnabled = false;
+	memset(&m->relay, 0, sizeof(m->relay));
 	m->haveTarget = false;
 	m->nextTransaction = 0;
 	memset(m->transactions, 0, sizeof(m->transactions));
@@ -1171,32 +1360,49 @@ Media* MediaCreate(std::string& error) {
 	mbedtls_ssl_set_timer_cb(&m->ssl, &m->timer, TimerSet, TimerGet);
 	mbedtls_ssl_set_mtu(&m->ssl, 1200);
 
-	m->socket = OpenSocket(SOCK_DGRAM, IPPROTO_UDP);
-	if (m->socket == INVALID_SOCKET) {
-		error = "the media socket couldn't be created";
-		MediaDestroy(m);
-		return nullptr;
+	Proxy proxy;
+	IN_ADDR proxyAddress, bindAddress;
+	bindAddress.s_addr = INADDR_ANY;
+	if (!streamProxy.empty()) {
+		if (!ProxyParse(streamProxy, proxy, error) || proxy.type != PROXY_SOCKS5) {
+			if (error.empty()) error = "stream proxy requires a SOCKS5 address";
+			MediaDestroy(m);
+			return nullptr;
+		}
+		if (!SetupSocks5Udp(m, proxy, proxyAddress, bindAddress, error)) {
+			MediaDestroy(m);
+			return nullptr;
+		}
+	} else {
+		m->socket = OpenSocket(SOCK_DGRAM, IPPROTO_UDP);
+		if (m->socket == INVALID_SOCKET) {
+			error = "the media socket couldn't be created";
+			MediaDestroy(m);
+			return nullptr;
+		}
+		// A video keyframe arrives as one burst, ask for room for several
+		unsigned short random;
+		RandomBytes(&random, sizeof(random));
+		sockaddr_in local;
+		memset(&local, 0, sizeof(local));
+		local.sin_family = AF_INET;
+		local.sin_addr.s_addr = INADDR_ANY;
+		for (int attempt = 0; attempt < 20; attempt++) {
+			m->localPort = 50000 + (random + attempt * 7) % 10000;
+			local.sin_port = htons((u_short)m->localPort);
+			if (bind(m->socket, (sockaddr*)&local, sizeof(local)) == 0)
+				break;
+			m->localPort = 0;
+		}
+		if (!m->localPort) {
+			error = "no free UDP port for media";
+			MediaDestroy(m);
+			return nullptr;
+		}
 	}
 	// A video keyframe arrives as one burst, ask for room for several
 	int wanted = 1024 * 1024;
 	setsockopt(m->socket, SOL_SOCKET, SO_RCVBUF, (const char*)&wanted, sizeof(wanted));
-	unsigned short random;
-	RandomBytes(&random, sizeof(random));
-	sockaddr_in local;
-	memset(&local, 0, sizeof(local));
-	local.sin_family = AF_INET;
-	for (int attempt = 0; attempt < 20; attempt++) {
-		m->localPort = 50000 + (random + attempt * 7) % 10000;
-		local.sin_port = htons((u_short)m->localPort);
-		if (bind(m->socket, (sockaddr*)&local, sizeof(local)) == 0)
-			break;
-		m->localPort = 0;
-	}
-	if (!m->localPort) {
-		error = "no free UDP port for media";
-		MediaDestroy(m);
-		return nullptr;
-	}
 	u_long nonBlocking = 1;
 	ioctlsocket(m->socket, FIONBIO, &nonBlocking);
 	int bufferSize = 0, optionLength = sizeof(bufferSize);
@@ -1213,6 +1419,7 @@ bool MediaIceConnected(Media* m) { return m->iceConnected; }
 bool MediaDtlsConnected(Media* m) { return m->dtlsConnected; }
 const MediaStats& MediaGetStats(Media* m) { return m->stats; }
 const std::string& MediaFailure(Media* m) { return m->failure; }
+bool MediaUsingProxy(Media* m) { return m->proxyEnabled; }
 
 void MediaSetRemote(Media* m, const std::string& ufrag, const std::string& pwd, const std::string& fingerprint, int videoPt,
 	int rtxPt, int audioPt) {
@@ -1245,7 +1452,7 @@ void Peak(unsigned int& peak, DWORD start) {
 
 bool MediaPoll(Media* m, unsigned int timeoutMs) {
 	DWORD end = Ms() + timeoutMs;
-	unsigned char buffer[2048];
+	unsigned char buffer[2060];
 	do {
 		if (!m->failure.empty())
 			return false;
@@ -1298,20 +1505,45 @@ bool MediaPoll(Media* m, unsigned int timeoutMs) {
 		fd_set readable;
 		FD_ZERO(&readable);
 		FD_SET(m->socket, &readable);
+		if (m->proxyEnabled)
+			FD_SET(m->controlSocket, &readable);
 		timeval wait = { 0, (long)((left < 10 ? left : 10) * 1000) };
 		// The longest time nothing was read: packets pile up in the socket buffer meanwhile
 		DWORD before = Ms();
 		if (m->lastRead && before - m->lastRead > m->peaks.stallMs)
 			m->peaks.stallMs = before - m->lastRead;
-		if (select(0, &readable, NULL, NULL, &wait) > 0) {
+		int ready = select(0, &readable, NULL, NULL, &wait);
+		if (ready > 0) {
+			if (m->proxyEnabled && FD_ISSET(m->controlSocket, &readable)) {
+				char probe;
+				int controlRead = recv(m->controlSocket, &probe, 1, MSG_PEEK);
+				if (controlRead <= 0)
+					Fail(m, "SOCKS5 control connection closed; UDP association is no longer available");
+				else
+					Fail(m, "unexpected data received on the SOCKS5 control connection");
+			}
 			section = Ms();
 			unsigned int batch = 0;
-			while (true) {
+			while (FD_ISSET(m->socket, &readable)) {
 				sockaddr_in from;
 				int fromLength = sizeof(from);
 				int received = recvfrom(m->socket, (char*)buffer, sizeof(buffer), 0, (sockaddr*)&from, &fromLength);
 				if (received <= 0)
 					break;
+				if (m->proxyEnabled) {
+					// Only accept packets delivered by this association's relay, then unwrap RFC 1928's UDP header.
+					if (from.sin_addr.s_addr != m->relay.sin_addr.s_addr || from.sin_port != m->relay.sin_port ||
+						received < 10 || buffer[0] || buffer[1] || buffer[2] || buffer[3] != 1)
+						continue;
+					sockaddr_in source;
+					memset(&source, 0, sizeof(source));
+					source.sin_family = AF_INET;
+					memcpy(&source.sin_addr, buffer + 4, 4);
+					source.sin_port = htons((u_short)Get16(buffer + 8));
+					memmove(buffer, buffer + 10, received - 10);
+					received -= 10;
+					from = source;
+				}
 				HandlePacket(m, buffer, (size_t)received, from);
 				batch++;
 			}
@@ -1394,5 +1626,7 @@ void MediaDestroy(Media* m) {
 	mbedtls_pk_free(&m->key);
 	if (m->socket != INVALID_SOCKET)
 		closesocket(m->socket);
+	if (m->controlSocket != INVALID_SOCKET)
+		closesocket(m->controlSocket);
 	delete m;
 }

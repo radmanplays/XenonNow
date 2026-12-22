@@ -50,6 +50,7 @@ Settings SettingsLoad() {
 	s.detailedLog = false;    // off until someone needs it for a bug report
 	s.screenshots = true;
 	s.useProxy = false;
+	s.streamProxy = false;
 	std::string text, proxyError;
 	if (!ReadFileString(PATH, text)) {
 		SettingsApplyProxy(s, proxyError);
@@ -92,6 +93,7 @@ Settings SettingsLoad() {
 	s.proxy = Value(text, "proxy");
 	// A proxy= line added by hand is used unless the settings screen turned it off
 	s.useProxy = !s.proxy.empty() && Value(text, "proxy_on") != "off";
+	s.streamProxy = Value(text, "stream_proxy_on") == "on";
 	value = Value(text, "max_kbps");
 	int kbps = atoi(value.c_str());
 	for (int i = 0; i < BITRATE_CHOICE_COUNT; i++)
@@ -125,7 +127,8 @@ bool SettingsSave(const Settings& s) {
 		s.detailedLog ? "on" : "off");
 	text[sizeof(text) - 1] = 0;
 	// Kept even while it's off, so turning it back on finds it
-	std::string all = std::string(text) + "proxy_on=" + (s.useProxy ? "on" : "off") + "\r\nproxy=" + s.proxy + "\r\n" +
+	std::string all = std::string(text) + "proxy_on=" + (s.useProxy ? "on" : "off") + "\r\nstream_proxy_on=" +
+		(s.streamProxy ? "on" : "off") + "\r\nproxy=" + s.proxy + "\r\n" +
 		"server=" + s.server + "\r\nserver_provider=" + s.serverProvider + "\r\n";
 	std::string proxyError;
 	SettingsApplyProxy(s, proxyError);

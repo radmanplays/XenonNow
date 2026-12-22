@@ -39,14 +39,16 @@ in software, with (half) hand-written VMX128 code for the hottest parts of the d
   on Home with RESUME on its page. Starting a different game asks before it ends the running one.
 - **Mouse and keyboard:** for games and launchers that need them, Back + Start opens a menu with a stick-driven
   mouse cursor and an on-screen keyboard.
-- **Settings:** resolution, frame rate, max bitrate, server, deblocking (Auto skips it while the console falls
-  behind), decoder threads and detailed logging for bug reports.
+- **Settings:** resolution, frame rate, max bitrate, server, stream proxy, deblocking (Auto skips it while the
+  console falls behind), decoder threads and detailed logging for bug reports.
 - **Server picker:** Settings → Stream → Server is Auto (GeForce NOW picks the nearest) or one of the regions your
   login's provider lists, NVIDIA's or an Alliance partner's.
-- **API proxy:** for countries GeForce NOW doesn't serve, as in OpenNOW. Add a line `proxy=host:port` to
-  `settings.txt` in the XenonNow folder (`socks5://host:port` and `user:password@host:port` work too) and turn on
-  Settings → Account → API proxy. The game lists and starting games go through the proxy; sign-in and the stream
-  itself connect directly.
+- **API proxy:** add `proxy=host:port` to `settings.txt` (`socks5://host:port` and
+  `user:password@host:port` work too), then turn on Settings → Account → API proxy. Game lists and game-start
+  requests use it; sign-in and the stream stay direct.
+- **Stream proxy:** use a SOCKS5 proxy with UDP relay, set the same `proxy=socks5://host:port` address, then turn on
+  Settings → Stream → Stream proxy. WebRTC media packets use SOCKS5 UDP ASSOCIATE; sign-in and signalling remain
+  direct. The relay must provide an IPv4 address; HTTP-only proxies and IPv6-only UDP relays are unsupported.
 - **Optional updates:** XenonNow tells you when a new version is out, and Settings → Account → Update XenonNow
   installs it and restarts. Nothing installs unless you choose it, and Check for updates turns the check off.
 

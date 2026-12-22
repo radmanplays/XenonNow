@@ -25,8 +25,9 @@ struct MediaPeaks {
 	unsigned int packetsMs, dtlsMs, deliverMs, feedbackMs, sctpMs;
 };
 
-// Generates the DTLS certificate and ICE credentials and binds the socket, before the answer is written
-Media* MediaCreate(std::string& error);
+// Generates the DTLS certificate and ICE credentials and binds the socket. A non-empty streamProxy must be a SOCKS5 URL.
+Media* MediaCreate(const std::string& streamProxy, std::string& error);
+bool MediaUsingProxy(Media* media);
 const std::string& MediaUfrag(Media* media);
 const std::string& MediaPwd(Media* media);
 const std::string& MediaFingerprint(Media* media);
