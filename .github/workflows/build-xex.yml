@@ -21,7 +21,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $iso = Join-Path $env:RUNNER_TEMP 'vs2010-ultimate.iso'
-          $uri = 'https://archive.org/download/microsoft-visual-studio-2010-ultimate/Microsoft%20Visual%20Studio%202010%20Ultimate.iso'
+          $uri = 'https://archive.org/download/en_vs_2010_ult/en_visual_studio_2010_ultimate_x86_dvd_509116.iso'
           Invoke-WebRequest -Uri $uri -OutFile $iso
 
           $expected = '602926C864FA1DDC087FEFB1ED952216DA4122D4DB774050D8E9373D3E4BFF98'
