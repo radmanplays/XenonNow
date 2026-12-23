@@ -2,6 +2,9 @@
 // and payload fields are little-endian, the v3 wrapper is big-endian; the console is big-endian, so every field is
 // written byte by byte.
 #include "input.h"
+#if defined(XENONNOW_XSDK)
+#include "../xsdk/platform_xsdk.h"
+#endif
 
 namespace {
 
@@ -21,6 +24,9 @@ const unsigned int GAMEPAD_INNER_SIZE = 20;
 const unsigned int GAMEPAD_RESERVED_MARKER = 85;
 
 uint64_t NowUs() {
+#if defined(XENONNOW_XSDK)
+	return XenonNowXsdk::MonotonicMicroseconds();
+#else
 	static LARGE_INTEGER frequency;
 	if (!frequency.QuadPart)
 		QueryPerformanceFrequency(&frequency);
@@ -28,6 +34,7 @@ uint64_t NowUs() {
 	QueryPerformanceCounter(&now);
 	return (uint64_t)(now.QuadPart / frequency.QuadPart) * 1000000 +
 		(uint64_t)(now.QuadPart % frequency.QuadPart) * 1000000 / frequency.QuadPart;
+#endif
 }
 
 void Le16(std::string& out, unsigned int v) {
