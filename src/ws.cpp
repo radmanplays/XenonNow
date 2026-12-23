@@ -167,11 +167,12 @@ WebSocket* WsConnect(const std::string& host, int port, const std::string& path,
 	const size_t statusEnd = headerBlock.find("\r\n");
 	const std::string status = statusEnd == std::string::npos ? std::string() : headerBlock.substr(0, statusEnd);
 	std::string upgrade, connection, accept, selectedProtocol;
-	if (status.compare(0, 13, "HTTP/1.1 101") != 0 ||
+	if (status.size() < 12 || status.compare(0, 12, "HTTP/1.1 101") != 0 ||
+		(status.size() > 12 && status[12] != ' ') ||
 		!HeaderValue(headerBlock, "upgrade", upgrade) ||
 		!HeaderValue(headerBlock, "connection", connection) ||
 		!HeaderValue(headerBlock, "sec-websocket-accept", accept) ||
-		(!HeaderValue(headerBlock, "sec-websocket-protocol", selectedProtocol) && selectedProtocol.size())) {
+		!HeaderValue(headerBlock, "sec-websocket-protocol", selectedProtocol)) {
 		error = "invalid WebSocket upgrade response: " + status;
 		WsClose(ws);
 		return nullptr;
@@ -214,60 +215,99 @@ bool WsSend(WebSocket* ws, const std::string& text) {
 }
 
 int WsReceive(WebSocket* ws, std::string& text, unsigned int timeoutMs) {
+	if (!ws || !ws->tls)
+		return -1;
 	TlsSetTimeout(ws->tls, timeoutMs);
 	text.clear();
+	const size_t maxMessageBytes = 4U * 1024U * 1024U;
+
 	while (true) {
 		int result = Fill(ws, 2);
 		if (result != 1)
 			return result;
 		const unsigned char* p = (const unsigned char*)ws->pending.data();
-		bool final = (p[0] & 0x80) != 0;
-		unsigned char opcode = p[0] & 0x0F;
-		bool masked = (p[1] & 0x80) != 0;
-		unsigned long long length = p[1] & 0x7F;
+		const bool final = (p[0] & 0x80) != 0;
+		const unsigned char reserved = p[0] & 0x70;
+		const unsigned char opcode = p[0] & 0x0F;
+		const bool masked = (p[1] & 0x80) != 0;
+		uint64_t length = p[1] & 0x7F;
 		size_t header = 2;
+
+		// The server must not mask frames; reserved bits are only valid with a negotiated extension.
+		if (reserved != 0 || masked)
+			return -1;
+		if (opcode != 0x0 && opcode != 0x1 && opcode != 0x2 &&
+			opcode != 0x8 && opcode != 0x9 && opcode != 0xA)
+			return -1;
+
 		if (length == 126) {
 			if ((result = Fill(ws, 4)) != 1)
 				return result;
 			p = (const unsigned char*)ws->pending.data();
-			length = (p[2] << 8) | p[3];
+			length = ((uint64_t)p[2] << 8) | p[3];
 			header = 4;
+			if (length < 126)
+				return -1;
 		} else if (length == 127) {
 			if ((result = Fill(ws, 10)) != 1)
 				return result;
 			p = (const unsigned char*)ws->pending.data();
+			if (p[2] & 0x80)
+				return -1;
 			length = 0;
-			for (int i = 0; i < 8; i++)
+			for (int i = 0; i < 8; ++i)
 				length = (length << 8) | p[2 + i];
 			header = 10;
+			if (length < 65536)
+				return -1;
 		}
-		if (length > 4 * 1024 * 1024)
+
+		const bool control = (opcode & 0x08) != 0;
+		if (length > maxMessageBytes || (control && (!final || length > 125)))
 			return -1;
-		size_t maskOffset = header;
-		if (masked)
-			header += 4;
-		// Once a frame has started, wait for all of it rather than splitting it at the timeout
+		if (opcode == 0x0 && !ws->fragmentedMessage)
+			return -1;
+		if ((opcode == 0x1 || opcode == 0x2) && ws->fragmentedMessage)
+			return -1;
+		if (opcode == 0x2)
+			return -1; // NVST signalling carries text only
+
+		// Once a frame header has arrived, allow enough time to finish its payload.
 		TlsSetTimeout(ws->tls, 15000);
 		if ((result = Fill(ws, header + (size_t)length)) != 1)
 			return -1;
-		std::string payload = ws->pending.substr(header, (size_t)length);
-		if (masked)
-			for (size_t i = 0; i < payload.size(); i++)
-				payload[i] ^= ws->pending[maskOffset + (i & 3)];
+		const std::string payload = ws->pending.substr(header, (size_t)length);
 		ws->pending.erase(0, header + (size_t)length);
 		TlsSetTimeout(ws->tls, timeoutMs);
 
-		if (opcode == 0x8)
+		if (opcode == 0x8) {
+			SendFrame(ws, 0x8, payload);
 			return -1;
+		}
 		if (opcode == 0x9) {
-			SendFrame(ws, 0xA, payload);
+			if (!SendFrame(ws, 0xA, payload))
+				return -1;
 			continue;
 		}
 		if (opcode == 0xA)
 			continue;
-		text += payload;
-		if (final)
+
+		if (opcode == 0x1) {
+			ws->fragmentedText = payload;
+			ws->fragmentedMessage = !final;
+		} else {
+			if (ws->fragmentedText.size() + payload.size() > maxMessageBytes)
+				return -1;
+			ws->fragmentedText += payload;
+			if (final)
+				ws->fragmentedMessage = false;
+		}
+		if (final) {
+			text.swap(ws->fragmentedText);
+			ws->fragmentedText.clear();
+			ws->fragmentedMessage = false;
 			return 1;
+		}
 	}
 }
 
