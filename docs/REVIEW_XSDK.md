@@ -75,3 +75,10 @@ Hardware-only validation cannot be substituted by a successful cross-build.
 A compatibility implementation for the legacy `src/http.h` surface now exists in `xsdk/http_legacy_xsdk.cpp` and is included in the XSDK bring-up compilation. It converts the six pinned DER roots already maintained in `src/ca_roots.h` into a PEM bundle, keeps the legacy request/response/progress callback shape, and delegates direct HTTPS requests to the hardened XSDK transport. The URL split and URL-encoding helpers are also exposed with the legacy names.
 
 This is not yet a full application integration: the current bootstrap `main.cpp` does not call the legacy API bridge, and the original `src/http.cpp` is still not part of the XSDK target. API proxy transport remains deliberately fail-closed: a configured non-empty proxy returns an error and does not fall back to a direct connection. The bridge also still needs request/response integration tests and a follow-up review of lock ownership and initialization-failure handling.
+
+
+### Portable application modules brought into the XSDK build
+
+The XSDK target now compiles the existing catalog implementation together with its JSON parser, QR encoder and WebRTC SDP parser. The catalog source uses a narrow conditional platform header on XSDK; the XDK build still includes the original platform header. Logging and sleep are supplied by `platform_legacy_xsdk.cpp`, while HTTP calls resolve through the new legacy HTTP bridge.
+
+This is compile-level integration only: the bootstrap entry point does not yet invoke catalog/auth/session flows, and no UI currently exposes them. The original source modules have not yet been exhaustively audited for parser correctness, provider API compatibility or runtime behavior on console. Host-side unit test source for JSON, QR and SDP has been added under `tests/portable_tests.cpp`; it is not CI-validated until the host test step is wired into the workflow and passes.
