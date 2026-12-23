@@ -243,6 +243,15 @@ bool HttpRequest(const char* method, const std::string& url,
         }
         request += headers[i] + "\r\n";
     }
+    if (contentType) {
+        for (const unsigned char* p = reinterpret_cast<const unsigned char*>(contentType); *p; ++p) {
+            if ((*p < 0x20 && *p != '\t') || *p == 0x7f) {
+                error = "invalid HTTP content type";
+                TlsClientClose(client);
+                return false;
+            }
+        }
+    }
     if (!body.empty() || std::strcmp(method, "POST") == 0 ||
         std::strcmp(method, "PUT") == 0) {
         request += "Content-Length: " + std::to_string(body.size()) + "\r\n";
