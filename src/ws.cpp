@@ -1,4 +1,5 @@
 #include "ws.h"
+#include "ws_protocol.h"
 #if defined(XENONNOW_XSDK)
 #include "net_xsdk.h"
 #include "../xsdk/platform_legacy_xsdk.h"
@@ -202,22 +203,7 @@ WebSocket* WsConnect(const std::string& host, int port, const std::string& path,
 		}
 	}
 	const std::string headerBlock = ws->pending.substr(0, end + 2);
-	const size_t statusEnd = headerBlock.find("\r\n");
-	const std::string status = statusEnd == std::string::npos ? std::string() : headerBlock.substr(0, statusEnd);
-	std::string upgrade, connection, accept, selectedProtocol;
-	if (status.size() < 12 || status.compare(0, 12, "HTTP/1.1 101") != 0 ||
-		(status.size() > 12 && status[12] != ' ') ||
-		!HeaderValue(headerBlock, "upgrade", upgrade) ||
-		!HeaderValue(headerBlock, "connection", connection) ||
-		!HeaderValue(headerBlock, "sec-websocket-accept", accept) ||
-		!HeaderValue(headerBlock, "sec-websocket-protocol", selectedProtocol)) {
-		error = "invalid WebSocket upgrade response: " + status;
-		WsClose(ws);
-		return nullptr;
-	}
-	if (LowerAscii(upgrade) != "websocket" || !ContainsHeaderToken(connection, "upgrade") ||
-		accept != expectedAccept || selectedProtocol != protocol) {
-		error = "WebSocket handshake validation failed";
+	if (!WsValidateUpgradeResponse(headerBlock, expectedAccept, protocol, error)) {
 		WsClose(ws);
 		return nullptr;
 	}
@@ -367,62 +353,6 @@ void WsClose(WebSocket* ws) {
  || c == '%' || c == '&' ||
 		c == '\'' || c == '*' || c == '+' || c == '-' || c == '.' ||
 		c == '^' || c == '_' || c == 0x60 || c == '|' || c == '~';
-}
-
-static std::string LowerAscii(const std::string& value) {
-	std::string result = value;
-	for (size_t i = 0; i < result.size(); ++i)
-		result[i] = (char)tolower((unsigned char)result[i]);
-	return result;
-}
-
-static std::string TrimAscii(const std::string& value) {
-	size_t first = value.find_first_not_of(" \t");
-	if (first == std::string::npos)
-		return std::string();
-	size_t last = value.find_last_not_of(" \t");
-	return value.substr(first, last - first + 1);
-}
-
-static bool HeaderValue(const std::string& headers, const char* wanted, std::string& value) {
-	value.clear();
-	bool found = false;
-	size_t at = headers.find("\r\n");
-	if (at == std::string::npos)
-		return false;
-	at += 2;
-	while (at < headers.size()) {
-		size_t end = headers.find("\r\n", at);
-		if (end == std::string::npos || end == at)
-			break;
-		std::string line = headers.substr(at, end - at);
-		size_t colon = line.find(':');
-		if (colon == std::string::npos || colon == 0)
-			return false;
-		if (LowerAscii(TrimAscii(line.substr(0, colon))) == wanted) {
-			if (found)
-				return false;
-			value = TrimAscii(line.substr(colon + 1));
-			found = true;
-		}
-		at = end + 2;
-	}
-	return found;
-}
-
-static bool ContainsHeaderToken(const std::string& value, const char* token) {
-	size_t at = 0;
-	while (at <= value.size()) {
-		size_t end = value.find(',', at);
-		if (end == std::string::npos)
-			end = value.size();
-		if (LowerAscii(TrimAscii(value.substr(at, end - at))) == token)
-			return true;
-		if (end == value.size())
-			break;
-		at = end + 1;
-	}
-	return false;
 }
 
 static std::string ExpectedWebSocketAccept(const std::string& key) {
