@@ -168,6 +168,14 @@ MenuResult UiChooseGame(const std::vector<Game>* library, const std::vector<Game
 }
 bool UiMenuActive() { pthread_mutex_lock(&lock); bool active = gameMenuActive; pthread_mutex_unlock(&lock); return active; }
 void UiInput(const XINPUT_GAMEPAD& pad) {
+    if (pad.wButtons & 0x2000U) {
+        pthread_mutex_lock(&lock);
+        if (!codeUrl.empty()) {
+            if (!userCode.empty()) codeBack = true;
+            else linkCancelled = true;
+        }
+        pthread_mutex_unlock(&lock);
+    }
     INPUT_GAMEPAD gamepad{};
     gamepad.buttons = pad.wButtons; gamepad.left_trigger = pad.bLeftTrigger; gamepad.right_trigger = pad.bRightTrigger;
     gamepad.thumb_lx = pad.sThumbLX; gamepad.thumb_ly = pad.sThumbLY;
