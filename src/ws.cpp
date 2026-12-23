@@ -49,9 +49,14 @@ std::string ExpectedWebSocketAccept(const std::string& key)
 {
     const std::string input = key + kWebSocketGuid;
     unsigned char digest[20];
+#if defined(XENONNOW_XSDK)
+    mbedtls_sha1(reinterpret_cast<const unsigned char*>(input.data()),
+                 input.size(), digest);
+#else
     if (mbedtls_sha1_ret(reinterpret_cast<const unsigned char*>(input.data()),
                          input.size(), digest) != 0)
         return std::string();
+#endif
     return Base64(digest, sizeof(digest));
 }
 
