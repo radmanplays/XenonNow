@@ -142,6 +142,7 @@ void TypeKey(const InputEncoder& encoder, InputSend send, void* context, Overlay
 }
 
 void MoveCursor(const XINPUT_GAMEPAD& pad, OverlayView& v, float seconds) {
+	(void)v;
 	float dx = Axis(pad.sThumbLX) * CURSOR_SPEED + Axis(pad.sThumbRX) * FINE_SPEED;
 	float dy = -(Axis(pad.sThumbLY) * CURSOR_SPEED + Axis(pad.sThumbRY) * FINE_SPEED);
 	pendingX += dx * seconds;
@@ -344,6 +345,7 @@ const char* OverlayKeyLabel(int row, int column, bool shift) {
 }
 
 const char* OverlayMenuLabel(int row, const OverlayView& v) {
+	(void)v;
 	switch (row) {
 	case 1: return "Mouse cursor";
 	case 2: return "Keyboard";
