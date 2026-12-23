@@ -1,11 +1,18 @@
 #include "catalog.h"
+#if defined(XENONNOW_XSDK)
+#include "../xsdk/platform_legacy_xsdk.h"
+#else
 #include "platform.h"
+#endif
 #include "http.h"
 #include "json.h"
 #include <algorithm>
 #include <ctype.h>
 #include <stdio.h>
 #include <string.h>
+#if !defined(_MSC_VER)
+#define _snprintf snprintf
+#endif
 
 namespace {
 
