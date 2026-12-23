@@ -79,3 +79,18 @@ artifact for inspection; CI cannot prove it runs on an RGH/JTAG console.
    than compiling the existing D3D9 implementation.
 5. Port and validate FFmpeg and the VMX code, then integrate WebRTC and stream
    rendering before calling the application port complete.
+
+## Platform adapter implementation
+
+The `xsdk/platform_xsdk.*` layer now provides monotonic and wall-clock time,
+interrupt-resilient sleep, binary file read/write, random-byte acquisition from
+`/dev/urandom`, POSIX TCP sockets, and pthread mutex lifecycle/locking helpers.
+The TCP connector switches sockets to nonblocking mode while connecting, waits
+for writability with `poll`, checks `SO_ERROR`, then restores the original
+descriptor flags and applies send/receive timeouts. The connect timeout applies
+to each resolved address attempt; DNS resolution itself is still blocking.
+
+The bootstrap CMake target now compiles this adapter, so the cross-compiler
+checks it rather than leaving it as unbuilt source. These helpers are still
+not wired into the legacy `src/` application code; they are the first portable
+platform seam for that integration.
