@@ -2,16 +2,29 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <pthread.h>
 #include <string>
 
-// Small POSIX-facing platform surface for the XenonNow xsdk port.
-// These wrappers intentionally do not include Win32/XDK headers.
+// POSIX-facing services used by the XSDK application port.
 namespace XenonNowXsdk {
 uint64_t MonotonicMilliseconds();
 uint64_t UnixSeconds();
+void SleepMilliseconds(uint32_t milliseconds);
 bool ReadFile(const char* path, std::string& out);
 bool WriteFile(const char* path, const void* data, size_t size);
 bool FillRandom(void* destination, size_t size);
+
+// timeoutMs bounds each TCP connect attempt after DNS resolution.
 int ConnectTcp(const char* host, uint16_t port, int timeoutMs);
 void CloseSocket(int socketFd);
+
+struct Mutex {
+    pthread_mutex_t native;
+    bool initialized;
+};
+
+bool InitializeMutex(Mutex& mutex);
+void DestroyMutex(Mutex& mutex);
+void LockMutex(Mutex& mutex);
+void UnlockMutex(Mutex& mutex);
 }
