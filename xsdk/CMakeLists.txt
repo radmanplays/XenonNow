@@ -39,7 +39,9 @@ add_library(xenonnow_core STATIC
     "../src/settings.cpp"
     "../src/json.cpp"
     "../src/qr.cpp"
-    "../src/sdp.cpp")
+    "../src/sdp.cpp"
+    "../src/net_xsdk.cpp"
+    "../src/ws.cpp")
 target_compile_definitions(xenonnow_core PRIVATE XENONNOW_XSDK)
 target_link_libraries(xenonnow_core PUBLIC Opus::opus mbedtls mbedx509 mbedcrypto)
 target_compile_options(xenonnow_core PRIVATE -Wall -Wextra -Werror)
