@@ -5,6 +5,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#if !defined(_MSC_VER)
+#define _snprintf snprintf
+#define _vsnprintf vsnprintf
+#endif
 
 static std::vector<std::string> Lines(const std::string& text) {
 	std::vector<std::string> lines;
