@@ -7,6 +7,7 @@
 #include "platform.h"
 #endif
 
+#if !defined(XENONNOW_XSDK)
 // TLS 1.2 client over a TCP socket (mbedTLS). Certificates are checked against src/ca_roots.h and the host name.
 struct TlsConnection;
 
@@ -41,3 +42,5 @@ void TlsSetTimeout(TlsConnection* connection, unsigned int ms);
 // True when a read would return something right away
 bool TlsReadable(TlsConnection* connection);
 void TlsClose(TlsConnection* connection);
+
+#endif // !XENONNOW_XSDK
