@@ -36,11 +36,13 @@ add_executable(xenonnow_xsdk_bootstrap
 target_sources(xenonnow_xsdk_bootstrap PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/platform_legacy_xsdk.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../src/catalog.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../src/settings.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../src/json.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../src/qr.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../src/sdp.cpp")
 set_source_files_properties(
     "${CMAKE_CURRENT_SOURCE_DIR}/../src/catalog.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../src/settings.cpp"
     PROPERTIES COMPILE_DEFINITIONS "XENONNOW_XSDK")
 
 target_link_libraries(xenonnow_xsdk_bootstrap PRIVATE imgui Opus::opus mbedtls mbedx509 mbedcrypto)
