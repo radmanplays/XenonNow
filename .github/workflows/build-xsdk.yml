@@ -27,7 +27,7 @@ jobs:
       - name: Run host-side tests for portable XenonNow modules
         run: |
           g++ -std=c++17 -Wall -Wextra -Werror -Isrc \
-            tests/portable_tests.cpp src/json.cpp src/qr.cpp src/sdp.cpp \
+            tests/portable_tests.cpp src/json.cpp src/qr.cpp src/sdp.cpp src/ws_protocol.cpp \
             -o /tmp/xenonnow-portable-tests
           /tmp/xenonnow-portable-tests
 
