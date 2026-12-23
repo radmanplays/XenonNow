@@ -30,6 +30,7 @@ add_executable(xenonnow_xsdk_bootstrap
     audio_xsdk.cpp
     audio_stream_xsdk.cpp
     tls_xsdk.cpp
+    http_xsdk.cpp
     "${IMGUI_DIR}/backends/imgui_impl_xsdk.cpp")
 target_link_libraries(xenonnow_xsdk_bootstrap PRIVATE imgui Opus::opus mbedtls mbedx509 mbedcrypto)
 target_compile_options(xenonnow_xsdk_bootstrap PRIVATE -Wall -Wextra -Werror)
