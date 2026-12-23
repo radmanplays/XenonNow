@@ -2,10 +2,10 @@
 
 #include <cerrno>
 #include <cstdio>
-#include <cstring>
 #include <ctime>
 #include <fcntl.h>
 #include <netdb.h>
+#include <poll.h>
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <unistd.h>
@@ -29,6 +29,14 @@ uint64_t UnixSeconds()
     return static_cast<uint64_t>(ts.tv_sec);
 }
 
+void SleepMilliseconds(uint32_t milliseconds)
+{
+    timespec request{};
+    request.tv_sec = milliseconds / 1000;
+    request.tv_nsec = static_cast<long>(milliseconds % 1000) * 1000000L;
+    while (nanosleep(&request, &request) != 0 && errno == EINTR) {}
+}
+
 bool ReadFile(const char* path, std::string& out)
 {
     if (!path)
@@ -43,8 +51,8 @@ bool ReadFile(const char* path, std::string& out)
         out.append(buffer, count);
         if (count < sizeof(buffer)) {
             const bool ok = std::feof(file) != 0;
-            std::fclose(file);
-            return ok;
+            const bool closed = std::fclose(file) == 0;
+            return ok && closed;
         }
     }
 }
@@ -57,9 +65,9 @@ bool WriteFile(const char* path, const void* data, size_t size)
     if (!file)
         return false;
     const size_t written = size ? std::fwrite(data, 1, size, file) : 0;
-    const bool ok = written == size && std::fflush(file) == 0;
+    const bool flushed = written == size && std::fflush(file) == 0;
     const bool closed = std::fclose(file) == 0;
-    return ok && closed;
+    return flushed && closed;
 }
 
 bool FillRandom(void* destination, size_t size)
@@ -106,13 +114,40 @@ int ConnectTcp(const char* host, uint16_t port, int timeoutMs)
         if (fd < 0)
             continue;
 
-        timeval timeout{};
-        timeout.tv_sec = timeoutMs / 1000;
-        timeout.tv_usec = (timeoutMs % 1000) * 1000;
-        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
-        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
+        const int originalFlags = fcntl(fd, F_GETFL, 0);
+        if (originalFlags < 0 || fcntl(fd, F_SETFL, originalFlags | O_NONBLOCK) < 0) {
+            close(fd);
+            continue;
+        }
 
-        if (connect(fd, address->ai_addr, address->ai_addrlen) == 0) {
+        int result = connect(fd, address->ai_addr, address->ai_addrlen);
+        if (result != 0 && errno == EINPROGRESS) {
+            pollfd descriptor{};
+            descriptor.fd = fd;
+            descriptor.events = POLLOUT;
+            do {
+                result = poll(&descriptor, 1, timeoutMs);
+            } while (result < 0 && errno == EINTR);
+            if (result > 0) {
+                int socketError = 0;
+                socklen_t errorSize = sizeof(socketError);
+                if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &socketError, &errorSize) != 0 ||
+                    socketError != 0) {
+                    result = -1;
+                } else {
+                    result = 0;
+                }
+            } else {
+                result = -1;
+            }
+        }
+
+        if (result == 0 && fcntl(fd, F_SETFL, originalFlags) == 0) {
+            timeval timeout{};
+            timeout.tv_sec = timeoutMs / 1000;
+            timeout.tv_usec = (timeoutMs % 1000) * 1000;
+            setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
+            setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
             connected = fd;
             break;
         }
@@ -126,6 +161,32 @@ void CloseSocket(int socketFd)
 {
     if (socketFd >= 0)
         close(socketFd);
+}
+
+bool InitializeMutex(Mutex& mutex)
+{
+    mutex.initialized = pthread_mutex_init(&mutex.native, nullptr) == 0;
+    return mutex.initialized;
+}
+
+void DestroyMutex(Mutex& mutex)
+{
+    if (mutex.initialized) {
+        pthread_mutex_destroy(&mutex.native);
+        mutex.initialized = false;
+    }
+}
+
+void LockMutex(Mutex& mutex)
+{
+    if (mutex.initialized)
+        pthread_mutex_lock(&mutex.native);
+}
+
+void UnlockMutex(Mutex& mutex)
+{
+    if (mutex.initialized)
+        pthread_mutex_unlock(&mutex.native);
 }
 
 } // namespace XenonNowXsdk
