@@ -234,8 +234,13 @@ bool ParseHttpResponse(const std::string& method, const std::string& raw,
         return false;
     }
     const std::string wireBody = raw.substr(headerEnd + 4);
-    if (method == "HEAD" || response.status == 204 || response.status == 304)
-        return wireBody.empty() || (method == "HEAD" && haveLength);
+    if (method == "HEAD" || response.status == 204 || response.status == 304) {
+        if (!wireBody.empty()) {
+            error = "body is not permitted for this HTTP response";
+            return false;
+        }
+        return true;
+    }
 
     if (haveTransferEncoding) {
         if (transferEncoding != "chunked") {
