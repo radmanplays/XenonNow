@@ -67,7 +67,8 @@ target_link_libraries(xenonnow_core PUBLIC Opus::opus mbedtls mbedx509 mbedcrypt
 target_compile_options(xenonnow_core PRIVATE -Wall -Wextra -Werror)
 
 # XSDK application shell around the shared XenonNow login/catalog/session flow.
-# Video decode is an explicit unsupported boundary until an XSDK decoder is ported.
+# H.264 decode uses the portable FFmpeg path; decoded YUV frames are converted and uploaded
+# to an XSDK texture by the UI renderer. Audio/video timing still needs device validation.
 add_executable(xenonnow_xsdk_client
     app_main.cpp
     "${IMGUI_DIR}/backends/imgui_impl_xsdk.cpp")
