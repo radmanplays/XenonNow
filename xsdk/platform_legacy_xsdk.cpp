@@ -18,7 +18,7 @@
 #include <string>
 #include <unistd.h>
 #include <sys/socket.h>
-#include <sys/select.h>
+#include <poll.h>
 #include <sys/time.h>
 #include <fcntl.h>
 
@@ -54,14 +54,56 @@ int XsdkGetSockOpt(int socketFd, int level, int option,
 int XsdkSelect(int, fd_set* readSet, fd_set* writeSet,
                fd_set* errorSet, timeval* timeout)
 {
-    int maxFd = -1;
+    pollfd descriptors[FD_SETSIZE];
+    nfds_t count = 0;
     for (int fd = 0; fd < FD_SETSIZE; ++fd) {
-        if ((readSet && FD_ISSET(fd, readSet)) ||
-            (writeSet && FD_ISSET(fd, writeSet)) ||
-            (errorSet && FD_ISSET(fd, errorSet)))
-            maxFd = fd;
+        short events = 0;
+        if (readSet && FD_ISSET(fd, readSet))
+            events |= POLLIN;
+        if (writeSet && FD_ISSET(fd, writeSet))
+            events |= POLLOUT;
+        if (errorSet && FD_ISSET(fd, errorSet))
+            events |= POLLERR;
+        if (events) {
+            descriptors[count].fd = fd;
+            descriptors[count].events = events;
+            descriptors[count].revents = 0;
+            ++count;
+        }
     }
-    return ::select(maxFd + 1, readSet, writeSet, errorSet, timeout);
+
+    int timeoutMs = -1;
+    if (timeout) {
+        const int64_t totalUs =
+            static_cast<int64_t>(timeout->tv_sec) * 1000000LL + timeout->tv_usec;
+        timeoutMs = totalUs <= 0 ? 0 :
+            static_cast<int>((totalUs + 999) / 1000);
+    }
+    int result;
+    do {
+        result = poll(descriptors, count, timeoutMs);
+    } while (result < 0 && errno == EINTR);
+
+    if (readSet) FD_ZERO(readSet);
+    if (writeSet) FD_ZERO(writeSet);
+    if (errorSet) FD_ZERO(errorSet);
+    if (result <= 0)
+        return result;
+
+    int ready = 0;
+    for (nfds_t i = 0; i < count; ++i) {
+        const short events = descriptors[i].revents;
+        bool marked = false;
+        if (readSet && (events & (POLLIN | POLLHUP)))
+            FD_SET(descriptors[i].fd, readSet), marked = true;
+        if (writeSet && (events & POLLOUT))
+            FD_SET(descriptors[i].fd, writeSet), marked = true;
+        if (errorSet && (events & (POLLERR | POLLNVAL)))
+            FD_SET(descriptors[i].fd, errorSet), marked = true;
+        if (marked)
+            ++ready;
+    }
+    return ready;
 }
 
 int XsdkIoctlSocket(int socketFd, long command, unsigned long* value)
