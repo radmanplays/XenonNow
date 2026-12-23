@@ -5,6 +5,8 @@ on:
     branches: [xsdk-port]
     paths:
       - "xsdk/**"
+      - "src/**"
+      - "tests/**"
       - ".github/workflows/build-xsdk.yml"
   workflow_dispatch:
 
