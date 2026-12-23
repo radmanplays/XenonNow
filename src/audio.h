@@ -1,5 +1,9 @@
 #pragma once
+#if defined(XENONNOW_XSDK)
+#include "../xsdk/platform_legacy_xsdk.h"
+#else
 #include "platform.h"
+#endif
 #include <string>
 
 // The stream's sound: Opus (48 kHz stereo) decoded with libopus on a thread of its own and played through XAudio2.
