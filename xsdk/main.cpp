@@ -43,11 +43,19 @@ int main()
     xsdk_log_write("XenonNow xsdk bootstrap: display %ux%u; press Back to exit",
                    width, height);
     for (;;) {
-        INPUT_STATE input = {};
-        if (XamInputGetState(0, 0, &input) == ERROR_SUCCESS) {
-            if (input.gamepad.buttons & INPUT_GAMEPAD_BACK)
+        XenonNowXsdk::ControllerState input{};
+        if (XenonNowXsdk::PollController(0, input)) {
+            if (input.buttons & INPUT_GAMEPAD_BACK)
                 break;
-            ImGui_ImplXsdk_ProcessGamepad(&input.gamepad);
+            INPUT_GAMEPAD gamepad{};
+            gamepad.buttons = input.buttons;
+            gamepad.left_trigger = input.leftTrigger;
+            gamepad.right_trigger = input.rightTrigger;
+            gamepad.thumb_lx = input.leftX;
+            gamepad.thumb_ly = input.leftY;
+            gamepad.thumb_rx = input.rightX;
+            gamepad.thumb_ry = input.rightY;
+            ImGui_ImplXsdk_ProcessGamepad(&gamepad);
         }
 
         ImGui_ImplXsdk_NewFrame(width, height);
