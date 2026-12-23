@@ -1375,11 +1375,9 @@ bool RunMedia(Signaling& sig, const std::string& host, Media*& media) {
 	unsigned int lastVideoPackets = 0;
 	streamWentSilent = false;
 	size_t candidatesSeen = 0;
-	bool ok = true;
 	memset(&loopPeaks, 0, sizeof(loopPeaks));
 	while (!g_quitRequested && !sig.closed) {
 		if (!MediaPoll(media, INPUT_POLL_MS)) {
-			ok = false;
 			break;
 		}
 		DWORD outside = Ms();
@@ -1449,7 +1447,6 @@ bool RunMedia(Signaling& sig, const std::string& host, Media*& media) {
 		}
 		if (!connectedAt && Ms() - start > 45000) {
 			Log("Media: no connection after 45 s");
-			ok = false;
 			break;
 		}
 	}
