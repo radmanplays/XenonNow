@@ -1,0 +1,85 @@
+// Temporary xsdk bring-up executable. This verifies the XSDK toolchain,
+// GPU presentation, controller input and the native ImGui backend. It is
+// not yet the XenonNow streaming application.
+#include "imgui.h"
+#include "imgui_impl_xsdk.h"
+#include "xsdk/gpu.h"
+#include "xsdk/log.h"
+#include "xsdk/present.h"
+#include "xsdk/splash.h"
+
+static constexpr uint32_t kBeginTimeoutMs = 5000;
+static constexpr uint32_t kClearArgb = 0xFF101820;
+
+int main()
+{
+    uint32_t width = 0, height = 0;
+    NTSTATUS status = xsdk_gpu_open();
+    if (NT_SUCCESS(status))
+        status = xsdk_present_open(XSDK_DISPLAY_720P, 2, 1, &width, &height);
+    if (!NT_SUCCESS(status)) {
+        xsdk_log_write("XenonNow xsdk bootstrap: GPU/display init failed: 0x%08X",
+                       static_cast<unsigned>(status));
+        return 1;
+    }
+
+    IMGUI_CHECKVERSION();
+    ImGui::CreateContext();
+    ImGuiIO& io = ImGui::GetIO();
+    io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
+    io.IniFilename = nullptr;
+    ImGui::StyleColorsDark();
+    ImGui::GetStyle().FontSizeBase = 20.0f;
+
+    if (!ImGui_ImplXsdk_Init()) {
+        xsdk_log_write("XenonNow xsdk bootstrap: ImGui backend init failed");
+        ImGui::DestroyContext();
+        xsdk_present_close();
+        xsdk_gpu_close();
+        return 1;
+    }
+
+    xsdk_log_write("XenonNow xsdk bootstrap: display %ux%u; press Back to exit",
+                   width, height);
+    for (;;) {
+        INPUT_STATE input = {};
+        if (XamInputGetState(0, 0, &input) == ERROR_SUCCESS) {
+            if (input.gamepad.buttons & INPUT_GAMEPAD_BACK)
+                break;
+            ImGui_ImplXsdk_ProcessGamepad(&input.gamepad);
+        }
+
+        ImGui_ImplXsdk_NewFrame(width, height);
+        ImGui::NewFrame();
+        ImGui::SetNextWindowSize(ImVec2(620.0f, 230.0f), ImGuiCond_Always);
+        ImGui::SetNextWindowPos(ImVec2(40.0f, 40.0f), ImGuiCond_Always);
+        ImGui::Begin("XenonNow - xsdk port");
+        ImGui::TextUnformatted("XSDK graphics, presentation and controller are active.");
+        ImGui::Separator();
+        ImGui::TextUnformatted("This is a migration test, not the streaming client.");
+        ImGui::TextUnformatted("Next: platform services, networking, audio and video.");
+        ImGui::End();
+        ImGui::Render();
+
+        uint32_t address = 0;
+        status = xsdk_present_begin(&address, kBeginTimeoutMs);
+        if (!NT_SUCCESS(status)) {
+            xsdk_log_write("XenonNow xsdk bootstrap: present begin failed: 0x%08X",
+                           static_cast<unsigned>(status));
+            break;
+        }
+        xsdk_gpu_set_target(width, height);
+        ImGui_ImplXsdk_RenderDrawData(ImGui::GetDrawData());
+        xsdk_gpu_resolve(address, width, height, kClearArgb);
+        xsdk_present_end();
+    }
+
+    ImGui_ImplXsdk_Shutdown();
+    ImGui::DestroyContext();
+    xsdk_present_close();
+    status = xsdk_gpu_close();
+    if (!NT_SUCCESS(status))
+        xsdk_log_write("XenonNow xsdk bootstrap: GPU close failed: 0x%08X",
+                       static_cast<unsigned>(status));
+    return 0;
+}
