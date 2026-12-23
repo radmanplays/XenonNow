@@ -11,6 +11,7 @@
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <unistd.h>
+#include <pthread.h>
 
 typedef int SOCKET;
 typedef uint32_t DWORD;
@@ -51,6 +52,61 @@ struct XINPUT_GAMEPAD {
     int16_t sThumbRX;
     int16_t sThumbRY;
 };
+
+struct XINPUT_STATE {
+    DWORD dwPacketNumber;
+    XINPUT_GAMEPAD Gamepad;
+};
+typedef void* LPVOID;
+typedef DWORD (*LPTHREAD_START_ROUTINE)(LPVOID);
+typedef struct XsdkThreadHandle* HANDLE;
+typedef pthread_mutex_t CRITICAL_SECTION;
+#ifndef WINAPI
+#define WINAPI
+#endif
+#ifndef CREATE_SUSPENDED
+#define CREATE_SUSPENDED 0x00000004
+#endif
+#ifndef INFINITE
+#define INFINITE 0xFFFFFFFFU
+#endif
+#ifndef WAIT_OBJECT_0
+#define WAIT_OBJECT_0 0
+#endif
+#ifndef WAIT_TIMEOUT
+#define WAIT_TIMEOUT 258
+#endif
+#ifndef ERROR_SUCCESS
+#define ERROR_SUCCESS 0
+#endif
+#ifndef ERROR_DEVICE_NOT_CONNECTED
+#define ERROR_DEVICE_NOT_CONNECTED 1167
+#endif
+#ifndef XUSER_MAX_COUNT
+#define XUSER_MAX_COUNT 4
+#endif
+    uint16_t wButtons;
+    uint8_t bLeftTrigger;
+    uint8_t bRightTrigger;
+    int16_t sThumbLX;
+    int16_t sThumbLY;
+    int16_t sThumbRX;
+    int16_t sThumbRY;
+};
+
+
+HANDLE CreateThread(void* attributes, size_t stackSize, LPTHREAD_START_ROUTINE start,
+                    LPVOID context, DWORD flags, DWORD* threadId);
+DWORD ResumeThread(HANDLE thread);
+DWORD WaitForSingleObject(HANDLE handle, DWORD milliseconds);
+BOOL CloseHandle(HANDLE handle);
+void XSetThreadProcessor(HANDLE thread, int processor);
+void InitializeCriticalSection(CRITICAL_SECTION* section);
+void DeleteCriticalSection(CRITICAL_SECTION* section);
+void EnterCriticalSection(CRITICAL_SECTION* section);
+void LeaveCriticalSection(CRITICAL_SECTION* section);
+LONG InterlockedIncrement(volatile LONG* value);
+DWORD XInputGetState(DWORD userIndex, XINPUT_STATE* state);
 
 int XsdkSetSockOpt(int socketFd, int level, int option,
                    const char* value, socklen_t valueLength);
