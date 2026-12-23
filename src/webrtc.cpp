@@ -9,9 +9,8 @@
 #define _stricmp strcasecmp
 typedef socklen_t XenonSocklen;
 #else
-typedef int XenonSocklen;
-#else
 #include "net.h"
+typedef int XenonSocklen;
 #endif
 #include "sctp.h"
 #include "input.h"
