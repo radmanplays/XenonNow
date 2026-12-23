@@ -19,3 +19,8 @@
 #define HAVE_TRUNC 1
 #undef HAVE_TRUNCF
 #define HAVE_TRUNCF 1
+
+/* The legacy MSVC configuration did not define GCC's restrict spelling. */
+#ifndef av_restrict
+#define av_restrict __restrict
+#endif
