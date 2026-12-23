@@ -120,11 +120,10 @@ MenuResult UiChooseGame(const std::vector<Game>* library, const std::vector<Game
     return result;
 }
 bool UiMenuActive() { return false; }
-void UiInput(const XINPUT_GAMEPAD* pad) {
-    if (!pad) return;
+void UiInput(const XINPUT_GAMEPAD& pad) {
     INPUT_GAMEPAD gamepad{};
-    gamepad.buttons = pad->wButtons; gamepad.left_trigger = pad->bLeftTrigger; gamepad.right_trigger = pad->bRightTrigger;
-    gamepad.thumb_lx = pad->sThumbLX; gamepad.thumb_ly = pad->sThumbLY;
-    gamepad.thumb_rx = pad->sThumbRX; gamepad.thumb_ry = pad->sThumbRY;
+    gamepad.buttons = pad.wButtons; gamepad.left_trigger = pad.bLeftTrigger; gamepad.right_trigger = pad.bRightTrigger;
+    gamepad.thumb_lx = pad.sThumbLX; gamepad.thumb_ly = pad.sThumbLY;
+    gamepad.thumb_rx = pad.sThumbRX; gamepad.thumb_ry = pad.sThumbRY;
     ImGui_ImplXsdk_ProcessGamepad(&gamepad);
 }
