@@ -6,6 +6,7 @@
 #include <cerrno>
 #include <cstring>
 #include <sys/socket.h>
+#include <poll.h>
 
 namespace XenonNowXsdk {
 namespace {
@@ -91,7 +92,32 @@ bool TlsClientConnect(TlsClient& client, const char* host, uint16_t port,
         result = mbedtls_ssl_set_hostname(&client.ssl, host);
     if (result == 0) {
         mbedtls_ssl_set_bio(&client.ssl, &client.socketFd, SocketSend, SocketReceive, nullptr);
-        result = mbedtls_ssl_handshake(&client.ssl);
+        const uint64_t deadline = MonotonicMilliseconds() + static_cast<uint64_t>(timeoutMs);
+        for (;;) {
+            result = mbedtls_ssl_handshake(&client.ssl);
+            if (result != MBEDTLS_ERR_SSL_WANT_READ &&
+                result != MBEDTLS_ERR_SSL_WANT_WRITE)
+                break;
+
+            const uint64_t now = MonotonicMilliseconds();
+            if (now >= deadline) {
+                result = MBEDTLS_ERR_SSL_TIMEOUT;
+                break;
+            }
+            const uint64_t remaining = deadline - now;
+            pollfd descriptor{};
+            descriptor.fd = client.socketFd;
+            descriptor.events = result == MBEDTLS_ERR_SSL_WANT_READ ? POLLIN : POLLOUT;
+            int ready;
+            do {
+                ready = poll(&descriptor, 1, static_cast<int>(remaining));
+            } while (ready < 0 && errno == EINTR);
+            if (ready <= 0 ||
+                (descriptor.revents & (POLLERR | POLLHUP | POLLNVAL)) != 0) {
+                result = ready == 0 ? MBEDTLS_ERR_SSL_TIMEOUT : MBEDTLS_ERR_NET_RECV_FAILED;
+                break;
+            }
+        }
     }
     if (result == 0 && mbedtls_ssl_get_verify_result(&client.ssl) != 0)
         result = MBEDTLS_ERR_X509_CERT_VERIFY_FAILED;
