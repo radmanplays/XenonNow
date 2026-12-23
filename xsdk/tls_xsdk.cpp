@@ -1,6 +1,8 @@
 #include "tls_xsdk.h"
 
 #include "platform_xsdk.h"
+#include <mbedtls/entropy.h>
+#include <mbedtls/net_sockets.h>
 #include <cerrno>
 #include <cstring>
 #include <sys/socket.h>
