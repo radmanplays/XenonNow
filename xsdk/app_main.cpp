@@ -1,6 +1,5 @@
 #include "../src/gfn.h"
 #include "../src/http.h"
-#include "../src/platform.h"
 #include "../src/ui.h"
 #include "../src/settings.h"
 #include "imgui.h"
