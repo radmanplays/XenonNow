@@ -1,4 +1,4 @@
-name: XSDK bring-up
+name: XSDK application integration
 
 on:
   push:
@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: xsdk-bring-up-${{ github.ref }}
+  group: xsdk-client-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -83,20 +83,20 @@ jobs:
         working-directory: third_party/xsdk
         run: make -j"$(nproc)" TOOLCHAIN="$HOME/xsdk-gcc/bin/powerpc-xsdk-elf-"
 
-      - name: Configure XenonNow xsdk bring-up target
+      - name: Configure XenonNow XSDK application target
         run: |
           cmake -S xsdk -B build-xsdk -GNinja \
             -DCMAKE_TOOLCHAIN_FILE="$GITHUB_WORKSPACE/third_party/xsdk/cmake/xsdk.cmake" \
             -DXSDK_ROOT="$GITHUB_WORKSPACE/third_party/xsdk" \
             -DCMAKE_BUILD_TYPE=Release
 
-      - name: Build XenonNow xsdk bring-up XEX
+      - name: Build XenonNow XSDK application XEX
         run: cmake --build build-xsdk --verbose
 
       - name: Upload XEX artifact
         uses: actions/upload-artifact@v4
         with:
-          name: XenonNow-xsdk-bringup
-          path: build-xsdk/xenonnow_xsdk_bootstrap.xex
+          name: XenonNow-xsdk-client
+          path: build-xsdk/xenonnow_xsdk_client.xex
           if-no-files-found: error
           retention-days: 14
