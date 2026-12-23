@@ -226,6 +226,7 @@ Json* ParseValue(Parser& s) {
 				node->number = number;
 			}
 		}
+	}
 	s.depth--;
 	return node;
 }
