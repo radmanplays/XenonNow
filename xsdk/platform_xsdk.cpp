@@ -9,6 +9,7 @@
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <unistd.h>
+#include "xsdk/kernel.h"
 
 namespace XenonNowXsdk {
 
@@ -187,6 +188,22 @@ void UnlockMutex(Mutex& mutex)
 {
     if (mutex.initialized)
         pthread_mutex_unlock(&mutex.native);
+}
+
+bool PollController(uint32_t userIndex, ControllerState& state)
+{
+    INPUT_STATE input{};
+    if (XamInputGetState(userIndex, 0, &input) != ERROR_SUCCESS)
+        return false;
+    state.packetNumber = input.packet_number;
+    state.buttons = input.gamepad.buttons;
+    state.leftTrigger = input.gamepad.left_trigger;
+    state.rightTrigger = input.gamepad.right_trigger;
+    state.leftX = input.gamepad.thumb_lx;
+    state.leftY = input.gamepad.thumb_ly;
+    state.rightX = input.gamepad.thumb_rx;
+    state.rightY = input.gamepad.thumb_ry;
+    return true;
 }
 
 } // namespace XenonNowXsdk
