@@ -213,11 +213,33 @@ bool HttpRequest(const char* method, const std::string& url,
     std::string request = std::string(method) + " " + path + " HTTP/1.1\r\nHost: " +
         host + "\r\nConnection: close\r\n";
     for (size_t i = 0; i < headers.size(); ++i) {
-        if (headers[i].find('\r') != std::string::npos ||
-            headers[i].find('\n') != std::string::npos) {
+        const size_t colon = headers[i].find(':');
+        if (colon == std::string::npos || colon == 0) {
             error = "invalid HTTP header";
             TlsClientClose(client);
             return false;
+        }
+        for (size_t j = 0; j < colon; ++j) {
+            if (!IsTokenChar(static_cast<unsigned char>(headers[i][j]))) {
+                error = "invalid HTTP header name";
+                TlsClientClose(client);
+                return false;
+            }
+        }
+        const std::string name = Lower(headers[i].substr(0, colon));
+        if (name == "host" || name == "content-length" ||
+            name == "transfer-encoding" || name == "connection") {
+            error = "caller may not override a managed HTTP header";
+            TlsClientClose(client);
+            return false;
+        }
+        for (size_t j = colon + 1; j < headers[i].size(); ++j) {
+            const unsigned char ch = static_cast<unsigned char>(headers[i][j]);
+            if ((ch < 0x20 && ch != '\t') || ch == 0x7f) {
+                error = "invalid HTTP header value";
+                TlsClientClose(client);
+                return false;
+            }
         }
         request += headers[i] + "\r\n";
     }
