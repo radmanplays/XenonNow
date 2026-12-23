@@ -12,6 +12,7 @@
 // and settings menus
 bool UiInit();
 void UiFrame();
+void UiShutdown();
 // Developer option: saves the next frame to game:\screenshots\XenonNow-NNNN.png (does nothing in a release build)
 void UiScreenshot();
 
