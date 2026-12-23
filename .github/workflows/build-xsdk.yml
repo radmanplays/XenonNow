@@ -1,0 +1,78 @@
+name: XSDK bring-up
+
+on:
+  push:
+    branches: [xsdk-port]
+    paths:
+      - "xsdk/**"
+      - ".github/workflows/build-xsdk.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: xsdk-bring-up-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential bison flex texinfo libgmp-dev libmpfr-dev libmpc-dev curl xz-utils patch python3 cmake ninja-build git
+
+      - name: Cache xsdk toolchain and source work
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/xsdk-gcc
+            ~/xsdk-gcc-work
+          key: xsdk-toolchain-gcc15-binutils247-newlib46-v1
+
+      - name: Check out xsdk
+        uses: actions/checkout@v4
+        with:
+          repository: xenosworks/xsdk
+          ref: 9e6de98f6b5d737bce0fecd2864edae94bdd2637
+          path: third_party/xsdk
+
+      - name: Check out xsdk ImGui backend
+        uses: actions/checkout@v4
+        with:
+          repository: xenosworks/imgui-xenon
+          ref: xenon
+          path: third_party/imgui-xenon
+
+      - name: Build PowerPC xsdk toolchain
+        run: |
+          PREFIX="$HOME/xsdk-gcc" WORK="$HOME/xsdk-gcc-work" JOBS="$(nproc)" third_party/xsdk/tools/toolchain/build.sh
+
+      - name: Build xsdk runtime
+        working-directory: third_party/xsdk
+        run: make -j"$(nproc)" TOOLCHAIN="$HOME/xsdk-gcc/bin/powerpc-xsdk-elf-"
+
+      - name: Configure XenonNow xsdk bring-up target
+        run: |
+          cmake -S xsdk -B build-xsdk -GNinja \
+            -DCMAKE_TOOLCHAIN_FILE="$GITHUB_WORKSPACE/third_party/xsdk/cmake/xsdk.cmake" \
+            -DXSDK_ROOT="$GITHUB_WORKSPACE/third_party/xsdk" \
+            -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build XenonNow xsdk bring-up XEX
+        run: cmake --build build-xsdk --verbose
+
+      - name: Upload XEX artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: XenonNow-xsdk-bringup
+          path: build-xsdk/xenonnow_xsdk_bootstrap.xex
+          if-no-files-found: error
+          retention-days: 14
