@@ -9,7 +9,7 @@
 namespace {
 
 const uint32_t INPUT_HEARTBEAT = 2;
-const uint32_t INPUT_GAMEPAD = 12;
+const uint32_t INPUT_GAMEPAD_EVENT_CODE = 12;
 const uint32_t INPUT_KEY_DOWN = 3;
 const uint32_t INPUT_KEY_UP = 4;
 const uint32_t INPUT_MOUSE_MOVE_REL = 7;
@@ -138,7 +138,7 @@ std::string InputHeartbeat(const InputEncoder&) {
 std::string InputGamepad(const InputEncoder& encoder, int controller, unsigned int bitmap, const XINPUT_GAMEPAD& pad) {
 	uint64_t timestamp = NowUs() - encoder.startUs;
 	std::string payload;
-	Le32(payload, INPUT_GAMEPAD);
+	Le32(payload, INPUT_GAMEPAD_EVENT_CODE);
 	Le16(payload, GAMEPAD_PAYLOAD_SIZE);
 	Le16(payload, (unsigned int)controller);
 	Le16(payload, bitmap);
