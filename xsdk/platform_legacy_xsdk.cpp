@@ -17,7 +17,6 @@
 #include <cstring>
 #include <string>
 #include <unistd.h>
-#include <sys/ioctl.h>
 #include <sys/socket.h>
 #include <sys/select.h>
 #include <sys/time.h>
@@ -76,7 +75,7 @@ int XsdkIoctlSocket(int socketFd, long command, unsigned long* value)
         const int updated = *value ? (flags | O_NONBLOCK) : (flags & ~O_NONBLOCK);
         return fcntl(socketFd, F_SETFL, updated);
     }
-    return ioctl(socketFd, command, value);
+    return -1;
 }
 
 
