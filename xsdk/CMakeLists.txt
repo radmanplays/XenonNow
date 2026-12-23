@@ -34,6 +34,7 @@ add_library(xenonnow_core STATIC
     audio_stream_xsdk.cpp
     tls_xsdk.cpp
     http_xsdk.cpp
+    http_protocol.cpp
     http_legacy_xsdk.cpp
     "../src/catalog.cpp"
     "../src/settings.cpp"
