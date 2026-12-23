@@ -1110,7 +1110,7 @@ void StopSignalingThread(Signaling& s) {
 	s.stopThread = true;
 	WaitForSingleObject(s.thread, 2000);
 	CloseHandle(s.thread);
-	s.thread = nullptr;
+	s.thread = 0;
 }
 
 // A literal address, or one encoded in the first label of NVIDIA's host names (77-111-249-145.cloudmatchbeta...)
@@ -1698,7 +1698,7 @@ void GfnRun() {
 	Signaling sig;
 	sig.ws = nullptr;
 	sig.closed = false;
-	sig.thread = nullptr;
+	sig.thread = 0;
 	sig.alliance = !tokens.provider.empty() && tokens.provider != "NVIDIA";
 	sig.keyframeAsks = sig.keyframesSent = 0;
 	InitializeCriticalSection(&sig.candidateLock);
