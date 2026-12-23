@@ -3,7 +3,8 @@
 #include "gfn.h"
 #if defined(XENONNOW_XSDK)
 #include <arpa/inet.h>
-#include "net_xsdk.h"
+#include <strings.h>
+#define _stricmp strcasecmp
 #endif
 #include "update.h"
 #if defined(XENONNOW_XSDK)
@@ -1160,8 +1161,18 @@ bool ParseCandidate(const std::string& line, IN_ADDR& address, int& port) {
 		return false;
 	if (_stricmp(transport, "udp") != 0)
 		return false;
-	address.s_addr = inet_addr(ip);
-	return address.s_addr != INADDR_NONE && port > 0;
+	unsigned int a, b, c, d;
+	char trailing;
+	if (sscanf(ip, "%u.%u.%u.%u%c", &a, &b, &c, &d, &trailing) != 4 ||
+		a > 255 || b > 255 || c > 255 || d > 255 ||
+		(a == 255 && b == 255 && c == 255 && d == 255))
+		return false;
+	unsigned char* octets = reinterpret_cast<unsigned char*>(&address.s_addr);
+	octets[0] = static_cast<unsigned char>(a);
+	octets[1] = static_cast<unsigned char>(b);
+	octets[2] = static_cast<unsigned char>(c);
+	octets[3] = static_cast<unsigned char>(d);
+	return port > 0;
 }
 
 // The slowest parts of the stream loop outside MediaPoll
