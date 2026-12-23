@@ -11,6 +11,54 @@ namespace XenonNowXsdk {
 namespace {
 const size_t kMaxReply = 32U * 1024U * 1024U;
 
+bool IsTokenChar(unsigned char c)
+{
+    if ((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') ||
+        (c >= 'a' && c <= 'z'))
+        return true;
+    return std::strchr("!#$%&'*+-.^_`|~", c) != nullptr;
+}
+
+bool IsValidHost(const std::string& host)
+{
+    if (host.empty() || host.size() > 253)
+        return false;
+    size_t labelStart = 0;
+    for (size_t i = 0; i <= host.size(); ++i) {
+        if (i != host.size() && host[i] != '.')
+            continue;
+        const size_t labelLength = i - labelStart;
+        if (labelLength == 0 || labelLength > 63 ||
+            host[labelStart] == '-' || host[i - 1] == '-')
+            return false;
+        for (size_t j = labelStart; j < i; ++j) {
+            const unsigned char ch = static_cast<unsigned char>(host[j]);
+            if (!((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') ||
+                  (ch >= '0' && ch <= '9') || ch == '-'))
+                return false;
+        }
+        labelStart = i + 1;
+    }
+    return true;
+}
+
+bool ParseDecimal(const std::string& text, size_t& value)
+{
+    if (text.empty())
+        return false;
+    size_t parsed = 0;
+    for (size_t i = 0; i < text.size(); ++i) {
+        if (text[i] < '0' || text[i] > '9')
+            return false;
+        const size_t digit = static_cast<size_t>(text[i] - '0');
+        if (parsed > (kMaxReply - digit) / 10)
+            return false;
+        parsed = parsed * 10 + digit;
+    }
+    value = parsed;
+    return true;
+}
+
 std::string Lower(std::string value)
 {
     for (size_t i = 0; i < value.size(); ++i)
@@ -76,6 +124,8 @@ bool SplitHttpsUrl(const std::string& url, std::string& host,
         return false;
     const size_t colon = authority.rfind(':');
     host = colon == std::string::npos ? authority : authority.substr(0, colon);
+    if (!IsValidHost(host))
+        return false;
     unsigned long parsedPort = 443;
     if (colon != std::string::npos) {
         char* end = nullptr;
@@ -87,10 +137,18 @@ bool SplitHttpsUrl(const std::string& url, std::string& host,
         return false;
     port = static_cast<uint16_t>(parsedPort);
     path = pathStart == std::string::npos ? "/" : url.substr(pathStart);
-    if (!path.empty() && path[0] == '?')
-        path.insert(path.begin(), '/');
-    if (!path.empty() && path[0] == '#')
+    const size_t fragment = path.find('#');
+    if (fragment != std::string::npos)
+        path.resize(fragment);
+    if (path.empty())
         path = "/";
+    else if (path[0] == '?')
+        path.insert(path.begin(), '/');
+    for (size_t i = 0; i < path.size(); ++i) {
+        const unsigned char ch = static_cast<unsigned char>(path[i]);
+        if (ch <= 0x20 || ch == 0x7f)
+            return false;
+    }
     return true;
 }
 
@@ -123,9 +181,15 @@ bool HttpRequest(const char* method, const std::string& url,
     response.body.clear();
     response.location.clear();
     error.clear();
-    if (!method || !*method || !caPem || !caPemLength) {
+    if (!method || !*method || !caPem || !caPemLength || timeoutMs <= 0) {
         error = "invalid HTTPS request arguments";
         return false;
+    }
+    for (const unsigned char* p = reinterpret_cast<const unsigned char*>(method); *p; ++p) {
+        if (!IsTokenChar(*p)) {
+            error = "invalid HTTP method";
+            return false;
+        }
     }
 
     std::string host, path;
@@ -204,7 +268,16 @@ bool HttpRequest(const char* method, const std::string& url,
         error = "server returned an invalid HTTP status line";
         return false;
     }
-    response.status = std::atoi(raw.c_str() + statusSpace + 1);
+    const char* statusText = raw.c_str() + statusSpace + 1;
+    if (statusText[0] < '1' || statusText[0] > '5' ||
+        statusText[1] < '0' || statusText[1] > '9' ||
+        statusText[2] < '0' || statusText[2] > '9' ||
+        (statusText[3] != ' ' && statusText[3] != '\r')) {
+        error = "server returned an invalid HTTP status code";
+        return false;
+    }
+    response.status = (statusText[0] - '0') * 100 +
+                      (statusText[1] - '0') * 10 + (statusText[2] - '0');
     const std::string originalHeaders = raw.substr(0, headerEnd);
     const std::string lowerHeaders = Lower(originalHeaders);
     const size_t locationAt = lowerHeaders.find("\r\nlocation:");
@@ -219,6 +292,11 @@ bool HttpRequest(const char* method, const std::string& url,
     }
 
     const std::string wireBody = raw.substr(headerEnd + 4);
+    if (std::strcmp(method, "HEAD") == 0 || response.status == 204 ||
+        response.status == 304) {
+        response.body.clear();
+        return true;
+    }
     if (lowerHeaders.find("\r\ntransfer-encoding: chunked") != std::string::npos) {
         if (!Dechunk(wireBody, response.body)) {
             error = "incomplete or invalid chunked HTTP response";
@@ -229,12 +307,20 @@ bool HttpRequest(const char* method, const std::string& url,
         const size_t lengthAt = lowerHeaders.find("\r\ncontent-length:");
         if (lengthAt != std::string::npos) {
             const size_t valueAt = lengthAt + 17;
-            const unsigned long expected = std::strtoul(lowerHeaders.c_str() + valueAt, nullptr, 10);
-            if (expected > kMaxReply || response.body.size() < expected) {
-                error = "incomplete HTTP response body";
+            const size_t valueEnd = lowerHeaders.find("\r\n", valueAt);
+            const std::string value = lowerHeaders.substr(valueAt,
+                valueEnd == std::string::npos ? std::string::npos : valueEnd - valueAt);
+            size_t first = 0, last = value.size(), expected = 0;
+            while (first < last && (value[first] == ' ' || value[first] == '\t'))
+                ++first;
+            while (last > first && (value[last - 1] == ' ' || value[last - 1] == '\t'))
+                --last;
+            if (!ParseDecimal(value.substr(first, last - first), expected) ||
+                response.body.size() < expected) {
+                error = "invalid or incomplete HTTP response body length";
                 return false;
             }
-            response.body.resize(static_cast<size_t>(expected));
+            response.body.resize(expected);
         }
     }
     return true;
