@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <pthread.h>
+#include <sys/socket.h>
 #include <string>
 #include "xsdk/kernel.h"
 
@@ -18,6 +19,13 @@ bool FillRandom(void* destination, size_t size);
 // timeoutMs bounds each TCP connect attempt after DNS resolution.
 int ConnectTcp(const char* host, uint16_t port, int timeoutMs);
 void CloseSocket(int socketFd);
+
+struct UdpEndpoint { sockaddr_storage address; socklen_t length; };
+int CreateUdpSocket(int addressFamily = AF_INET);
+bool BindUdpSocket(int socketFd, uint16_t port);
+bool ResolveUdpEndpoint(const char* host, uint16_t port, UdpEndpoint& endpoint);
+int SendUdpTo(int socketFd, const void* data, size_t size, const UdpEndpoint& endpoint);
+int ReceiveUdpFrom(int socketFd, void* buffer, size_t capacity, int timeoutMs, UdpEndpoint& endpoint);
 
 struct Mutex {
     pthread_mutex_t native;
