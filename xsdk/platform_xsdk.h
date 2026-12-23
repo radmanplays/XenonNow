@@ -20,6 +20,7 @@ bool FillRandom(void* destination, size_t size);
 int ConnectTcp(const char* host, uint16_t port, int timeoutMs);
 void CloseSocket(int socketFd);
 
+// The current XSDK POSIX socket layer exposes IPv4 only.
 struct UdpEndpoint { sockaddr_storage address; socklen_t length; };
 int CreateUdpSocket(int addressFamily = AF_INET);
 bool BindUdpSocket(int socketFd, uint16_t port);
