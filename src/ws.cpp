@@ -117,6 +117,15 @@ static bool HasLineBreak(const std::string& value) {
 	return value.find('\r') != std::string::npos || value.find('\n') != std::string::npos;
 }
 
+static bool HasHeaderControl(const std::string& value) {
+	for (size_t i = 0; i < value.size(); ++i) {
+		unsigned char c = (unsigned char)value[i];
+		if (c < 0x20 || c == 0x7F)
+			return true;
+	}
+	return false;
+}
+
 // Reads until pending holds at least count bytes. Returns 1, 0 on timeout, -1 on close or error.
 static int Fill(WebSocket* ws, size_t count) {
 	char buffer[4096];
@@ -135,8 +144,8 @@ WebSocket* WsConnect(const std::string& host, int port, const std::string& path,
 	const std::string& origin, const std::string& userAgent, std::string& error) {
 	error.clear();
 	if (host.empty() || port < 1 || port > 65535 || path.empty() || path[0] != '/' ||
-		protocol.empty() || path.size() > 8192 || HasLineBreak(host) || HasLineBreak(path) ||
-		HasLineBreak(protocol) || HasLineBreak(origin) || HasLineBreak(userAgent)) {
+		protocol.empty() || path.size() > 8192 || HasHeaderControl(host) || HasHeaderControl(origin) ||
+		HasHeaderControl(userAgent) || HasLineBreak(path) || HasLineBreak(protocol)) {
 		error = "invalid WebSocket connection parameters";
 		return nullptr;
 	}
@@ -207,7 +216,7 @@ WebSocket* WsConnect(const std::string& host, int port, const std::string& path,
 		return nullptr;
 	}
 	if (LowerAscii(upgrade) != "websocket" || !ContainsHeaderToken(connection, "upgrade") ||
-		accept != expectedAccept || (!selectedProtocol.empty() && selectedProtocol != protocol)) {
+		accept != expectedAccept || selectedProtocol != protocol) {
 		error = "WebSocket handshake validation failed";
 		WsClose(ws);
 		return nullptr;
