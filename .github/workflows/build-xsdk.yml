@@ -53,7 +53,7 @@ jobs:
 
       - name: Build PowerPC xsdk toolchain
         run: |
-          PREFIX="$HOME/xsdk-gcc" WORK="$HOME/xsdk-gcc-work" JOBS="$(nproc)" third_party/xsdk/tools/toolchain/build.sh
+          PREFIX="$HOME/xsdk-gcc" WORK="$HOME/xsdk-gcc-work" JOBS="$(nproc)" bash third_party/xsdk/tools/toolchain/build.sh
 
       - name: Build xsdk runtime
         working-directory: third_party/xsdk
