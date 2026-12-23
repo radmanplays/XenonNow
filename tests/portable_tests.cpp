@@ -106,6 +106,8 @@ void TestHttpResponses()
         "HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n";
     assert(ParseHttpResponse("HEAD", head, response, error));
     assert(response.body.empty());
+    assert(!ParseHttpResponse("HEAD",
+        "HTTP/1.1 200 OK\\r\\nContent-Length: 1\\r\\n\\r\\nx", response, error));
 
     assert(!ParseHttpResponse("GET",
         "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nContent-Length: 5\r\n\r\nhello",
@@ -123,7 +125,7 @@ void TestHttpResponses()
         response, error));
     assert(!ParseHttpResponse("GET",
         "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
-        "5\r\nshort\r\n0\r\n\r\n", response, error));
+        "6\r\nshort\r\n0\r\n\r\n", response, error));
 }
 
 void TestQr()
