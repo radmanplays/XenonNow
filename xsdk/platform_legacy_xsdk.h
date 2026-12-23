@@ -116,6 +116,12 @@ void EnterCriticalSection(CRITICAL_SECTION* section);
 void LeaveCriticalSection(CRITICAL_SECTION* section);
 LONG InterlockedIncrement(volatile LONG* value);
 DWORD XInputGetState(DWORD userIndex, XINPUT_STATE* state);
+HANDLE CreateEvent(void* attributes, BOOL manualReset, BOOL initialState, const char* name);
+BOOL SetEvent(HANDLE event);
+BOOL SetThreadPriority(HANDLE thread, int priority);
+#ifndef THREAD_PRIORITY_ABOVE_NORMAL
+#define THREAD_PRIORITY_ABOVE_NORMAL 1
+#endif
 
 int XsdkSetSockOpt(int socketFd, int level, int option,
                    const char* value, socklen_t valueLength);
