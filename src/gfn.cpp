@@ -1088,7 +1088,7 @@ DWORD WINAPI SignalingThread(LPVOID context) {
 			s.keyframesSent = asks;
 			char msg[128];
 			_snprintf(msg, sizeof(msg), "{\"type\":\"request_keyframe\",\"reason\":\"decoder\",\"backlogFrames\":0,"
-				"\"attempt\":%ld}", asks);
+				"\"attempt\":%d}", asks);
 			msg[sizeof(msg) - 1] = 0;
 			SignalingSendPeer(s, msg);
 		}
