@@ -12,6 +12,16 @@ namespace XenonNowXsdk {
 namespace {
 const size_t kMaxReply = 32U * 1024U * 1024U;
 
+std::string Lower(const std::string& value)
+{
+    std::string result = value;
+    for (size_t i = 0; i < result.size(); ++i) {
+        if (result[i] >= 'A' && result[i] <= 'Z')
+            result[i] = static_cast<char>(result[i] - 'A' + 'a');
+    }
+    return result;
+}
+
 bool IsTokenChar(unsigned char c)
 {
     if ((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') ||
