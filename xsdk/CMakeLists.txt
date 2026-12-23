@@ -1,8 +1,14 @@
 cmake_minimum_required(VERSION 3.25)
-project(XenonNowXSDKBootstrap LANGUAGES C CXX)\n\nset(OPUS_BUILD_SHARED_LIBRARY OFF CACHE BOOL "" FORCE)\nset(OPUS_BUILD_TESTING OFF CACHE BOOL "" FORCE)\nset(OPUS_BUILD_PROGRAMS OFF CACHE BOOL "" FORCE)\nset(OPUS_INSTALL_PKG_CONFIG_MODULE OFF CACHE BOOL "" FORCE)\nset(OPUS_INSTALL_CMAKE_CONFIG_MODULE OFF CACHE BOOL "" FORCE)\nadd_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../third_party/opus" opus-build)
+project(XenonNowXSDKBootstrap LANGUAGES C CXX)
 
-# This is an xsdk-native bring-up target, deliberately separate from the
-# existing XDK application until its Win32/D3D9/FFmpeg dependencies are ported.
+set(OPUS_BUILD_SHARED_LIBRARY OFF CACHE BOOL "" FORCE)
+set(OPUS_BUILD_TESTING OFF CACHE BOOL "" FORCE)
+set(OPUS_BUILD_PROGRAMS OFF CACHE BOOL "" FORCE)
+set(OPUS_INSTALL_PKG_CONFIG_MODULE OFF CACHE BOOL "" FORCE)
+set(OPUS_INSTALL_CMAKE_CONFIG_MODULE OFF CACHE BOOL "" FORCE)
+add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../third_party/opus" opus-build)
+
+# Keep the original XDK application and its D3D9/FFmpeg implementation untouched.
 set(IMGUI_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../third_party/imgui-xenon")
 add_library(imgui STATIC
     "${IMGUI_DIR}/imgui.cpp"
