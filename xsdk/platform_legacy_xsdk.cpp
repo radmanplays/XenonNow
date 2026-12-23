@@ -8,7 +8,15 @@
 #undef select
 #undef ioctlsocket
 
+#include "platform_xsdk.h"
+#include "xsdk/log.h"
+
 #include <cstdlib>
+#include <cstdarg>
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <unistd.h>
 #include <sys/ioctl.h>
 #include <sys/socket.h>
 #include <sys/select.h>
