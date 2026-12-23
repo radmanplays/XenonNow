@@ -70,5 +70,6 @@ add_executable(xenonnow_xsdk_client
     app_main.cpp
     "${IMGUI_DIR}/backends/imgui_impl_xsdk.cpp")
 target_link_libraries(xenonnow_xsdk_client PRIVATE xenonnow_core imgui)
+target_compile_definitions(xenonnow_xsdk_client PRIVATE XENONNOW_XSDK=1)
 target_compile_options(xenonnow_xsdk_client PRIVATE -Wall -Wextra -Werror)
 xsdk_add_xex(xenonnow_xsdk_client TITLE_ID 0x584E4F57 NAME "XenonNow XSDK client")
