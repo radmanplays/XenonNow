@@ -21,6 +21,9 @@ std::string runningApp, syncNote, connectNote, serverProvider;
 Settings editSettings{};
 bool settingsVisible = false, settingsLoaded = false, gameMenuActive = false;
 int requestedAction = MENU_PLAY;
+bool requestedResume = false;
+int selectedStoreIndex = 0;
+const char* const connectStores[] = {"STEAM", "EPIC", "UPLAY", "XBOX", "BATTLENET", "GOG", "GAIJIN"};
 int selectedProvider = 0, selectedGame = -1;
 std::atomic<bool> providerDone(false), gameDone(false);
 bool codeBack = false, linkCancelled = false;
@@ -93,18 +96,22 @@ void UiFrame() {
         if (ImGui::Button("Save settings")) { SettingsSave(editSettings); settingsVisible = false; settingsLoaded = false; }
         ImGui::SameLine(); if (ImGui::Button("Cancel")) { settingsVisible = false; settingsLoaded = false; }
     }
-    if (!gameNames.empty() && !gameDone && !settingsVisible) {
+    if (!gameDone && !settingsVisible && gameMenuActive) {
         ImGui::Separator();
         ImGui::TextUnformatted("Choose a game");
         ImGui::BeginChild("games", ImVec2(0, 330), true);
+        if (gameNames.empty()) ImGui::TextUnformatted("No games are available in this list yet.");
         for (size_t i = 0; i < gameNames.size(); ++i)
             if (ImGui::Selectable(gameNames[i].c_str(), selectedGame == (int)i))
                 selectedGame = (int)i;
         ImGui::EndChild();
-        if (ImGui::Button("Play") && selectedGame >= 0) { requestedAction = MENU_PLAY; gameDone = true; }
+        if (ImGui::Button("Play") && selectedGame >= 0) { requestedAction = MENU_PLAY; requestedResume = false; gameDone = true; }
+        if (!runningApp.empty()) { ImGui::SameLine(); if (ImGui::Button("Continue playing")) { requestedAction = MENU_PLAY; requestedResume = true; gameDone = true; } }
         ImGui::SameLine(); if (ImGui::Button("Settings")) settingsVisible = true;
         if (ImGui::Button("Sync library")) { requestedAction = MENU_SYNC; gameDone = true; }
         ImGui::SameLine(); if (ImGui::Button("Load all games") && !gameDone) { requestedAction = MENU_LOAD_ALL; gameDone = true; }
+        if (ImGui::Combo("Connect store", &selectedStoreIndex, connectStores, 7)) {}
+        ImGui::SameLine(); if (ImGui::Button("Connect account")) { requestedAction = MENU_CONNECT; gameDone = true; }
         if (ImGui::Button("Sign out")) { requestedAction = MENU_SIGN_OUT; gameDone = true; }
         ImGui::SameLine(); if (ImGui::Button("Quit")) { requestedAction = MENU_QUIT; gameDone = true; }
 #if GFN_DEVELOPER_OPTIONS
@@ -153,15 +160,19 @@ MenuResult UiChooseGame(const std::vector<Game>* library, const std::vector<Game
     pthread_mutex_lock(&lock);
     gameNames.clear();
     if (library) for (const Game& g : *library) gameNames.push_back(g.title);
-    selectedGame = -1; requestedAction = MENU_PLAY; gameDone = false; gameMenuActive = true;
+    selectedGame = -1; requestedAction = MENU_PLAY; requestedResume = false; gameDone = false; gameMenuActive = true;
     pthread_mutex_unlock(&lock);
     while (!gameDone && !g_quitRequested) Sleep(20);
     MenuResult result{};
     result.action = g_quitRequested ? MENU_QUIT : static_cast<MenuAction>(requestedAction);
+    result.resume = requestedResume;
     pthread_mutex_lock(&lock);
-    if (result.action == MENU_PLAY && selectedGame >= 0 && library && (size_t)selectedGame < library->size()) {
+    if (result.action == MENU_PLAY && requestedResume && !runningApp.empty()) {
+        result.appId = runningApp; result.title = "Continue playing";
+    } else if (result.action == MENU_PLAY && selectedGame >= 0 && library && (size_t)selectedGame < library->size()) {
         result.appId = (*library)[selectedGame].appId; result.title = (*library)[selectedGame].title;
     } else if (result.action == MENU_PLAY) result.action = MENU_QUIT;
+    if (result.action == MENU_CONNECT) result.store = connectStores[selectedStoreIndex];
     gameNames.clear(); gameDone = false; gameMenuActive = false;
     pthread_mutex_unlock(&lock);
     return result;
