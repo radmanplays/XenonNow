@@ -2,6 +2,10 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
+#if !defined(_MSC_VER)
+#define _snprintf snprintf
+#define _vsnprintf vsnprintf
+#endif
 
 namespace {
 
