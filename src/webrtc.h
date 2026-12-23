@@ -1,5 +1,9 @@
 #pragma once
+#if defined(XENONNOW_XSDK)
+#include "../xsdk/platform_legacy_xsdk.h"
+#else
 #include "platform.h"
+#endif
 #include <string>
 
 // The media side of a GeForce NOW session on one UDP socket: ICE towards the ICE-lite server, a DTLS client
