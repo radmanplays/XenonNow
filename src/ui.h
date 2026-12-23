@@ -1,5 +1,9 @@
 #pragma once
+#if defined(XENONNOW_XSDK)
+#include "../xsdk/platform_legacy_xsdk.h"
+#else
 #include "platform.h"
+#endif
 #include "catalog.h"
 #include <string>
 #include <vector>
