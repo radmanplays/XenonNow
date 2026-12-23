@@ -12,6 +12,7 @@
 #include <sys/time.h>
 #include <unistd.h>
 #include <pthread.h>
+#include "xsdk/kernel.h"
 
 typedef int SOCKET;
 typedef uint32_t DWORD;
@@ -44,14 +45,6 @@ typedef struct in_addr IN_ADDR;
 #endif
 
 struct XINPUT_GAMEPAD {
-    uint16_t wButtons;
-    uint8_t bLeftTrigger;
-    uint8_t bRightTrigger;
-    int16_t sThumbLX;
-    int16_t sThumbLY;
-    int16_t sThumbRX;
-    int16_t sThumbRY;
-};
 
 struct XINPUT_STATE {
     DWORD dwPacketNumber;
@@ -59,7 +52,6 @@ struct XINPUT_STATE {
 };
 typedef void* LPVOID;
 typedef DWORD (*LPTHREAD_START_ROUTINE)(LPVOID);
-typedef struct XsdkThreadHandle* HANDLE;
 typedef pthread_mutex_t CRITICAL_SECTION;
 #ifndef WINAPI
 #define WINAPI
@@ -76,23 +68,12 @@ typedef pthread_mutex_t CRITICAL_SECTION;
 #ifndef WAIT_TIMEOUT
 #define WAIT_TIMEOUT 258
 #endif
-#ifndef ERROR_SUCCESS
-#define ERROR_SUCCESS 0
-#endif
 #ifndef ERROR_DEVICE_NOT_CONNECTED
 #define ERROR_DEVICE_NOT_CONNECTED 1167
 #endif
 #ifndef XUSER_MAX_COUNT
 #define XUSER_MAX_COUNT 4
 #endif
-    uint16_t wButtons;
-    uint8_t bLeftTrigger;
-    uint8_t bRightTrigger;
-    int16_t sThumbLX;
-    int16_t sThumbLY;
-    int16_t sThumbRX;
-    int16_t sThumbRY;
-};
 
 
 HANDLE CreateThread(void* attributes, size_t stackSize, LPTHREAD_START_ROUTINE start,
