@@ -3,6 +3,8 @@
 #include "../src/platform.h"
 #include "../src/ui.h"
 #include "../src/settings.h"
+#include "imgui.h"
+#include "imgui_impl_xsdk.h"
 #include "platform_legacy_xsdk.h"
 #include "platform_xsdk.h"
 #include "xsdk/gpu.h"
