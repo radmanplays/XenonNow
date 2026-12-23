@@ -51,7 +51,7 @@ jobs:
           ref: xenon
           path: third_party/imgui-xenon
 
-      - name: Build PowerPC xsdk toolchain
+      - name: Check out pinned Opus decoder\n        uses: actions/checkout@v4\n        with:\n          repository: xiph/opus\n          ref: v1.5.2\n          path: third_party/opus\n\n      - name: Build PowerPC xsdk toolchain
         run: |
           PREFIX="$HOME/xsdk-gcc" WORK="$HOME/xsdk-gcc-work" JOBS="$(nproc)" bash third_party/xsdk/tools/toolchain/build.sh
 
