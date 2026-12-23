@@ -111,3 +111,25 @@ channels. Partial final frames are zero-padded. This is an output-format
 adapter only: the existing Opus packet queue, decoder thread, jitter/FEC logic
 and audio statistics have not yet been ported or linked.
 \n\n## Opus stream decoder port\n\nThe XSDK target now builds pinned upstream Opus 1.5.2 as a static library and includes an XSDK-native audio stream worker. The worker accepts sequenced Opus payloads, bounds its packet queue, decodes 48 kHz stereo frames, applies Opus in-band FEC for short packet gaps and packet-loss concealment for earlier gaps, prebuffers 80 ms, and feeds the native XSDK audio output. Its lifecycle and packet/statistics API are separate from the legacy XAudio2 implementation. The audio output adapter now carries partial 256-sample blocks across packet boundaries rather than padding each packet, preventing packet-boundary sample loss. The new worker is compiled into the bring-up target; the legacy WebRTC callback is not yet wired to it.\n
+## Opus stream decoder port
+
+The XSDK target builds pinned upstream Opus 1.5.2 as a static library and
+includes an XSDK-native audio stream worker. The worker accepts sequenced Opus
+payloads, bounds its packet queue, decodes 48 kHz stereo frames, applies
+in-band FEC for short packet gaps and packet-loss concealment for earlier
+gaps, prebuffers 80 ms, and feeds the native XSDK audio output. Its lifecycle,
+packet and statistics API are separate from the legacy XAudio2 implementation.
+The worker is compiled into the bring-up target, but the legacy WebRTC audio
+callback is not yet wired to it.
+
+The PCM output adapter retains incomplete 256-sample blocks across Opus packet
+boundaries, avoiding the padding and sample loss that would occur if each
+network packet were independently rounded to an XSDK audio frame.
+
+## Datagram networking adapter
+
+The platform layer now exposes IPv4/IPv6 UDP socket creation, wildcard
+binding, DNS endpoint resolution, datagram send, and poll-based receive with a
+caller-supplied wait limit. These primitives are suitable foundations for ICE,
+DTLS and RTP. The legacy WebRTC implementation still needs to be adapted to
+this interface, and its TLS/SRTP dependencies still need XSDK-compatible builds.
