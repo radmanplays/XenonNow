@@ -1,7 +1,12 @@
 // WebRTC media transport for GeForce NOW without a WebRTC stack: ICE (RFC 8445) as the controlling agent towards an
 // ICE-lite server, DTLS 1.2 with use_srtp (RFC 5764) through mbedTLS, and SRTP (RFC 3711) decryption.
 #include "webrtc.h"
+#if defined(XENONNOW_XSDK)
+#include "net_xsdk.h"
+#include "../xsdk/platform_legacy_xsdk.h"
+#else
 #include "net.h"
+#endif
 #include "sctp.h"
 #include "input.h"
 #include <mbedtls/ssl.h>
