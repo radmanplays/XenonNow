@@ -7,10 +7,14 @@
 #include "platform.h"
 #endif
 #include <string.h>
+#include <mbedtls/sha1.h>
+#include <ctype.h>
 
 struct WebSocket {
 	TlsConnection* tls;
 	std::string pending;    // bytes read past the current frame
+	std::string fragmentedText;
+	bool fragmentedMessage;
 };
 
 static std::string Base64(const unsigned char* data, size_t length) {
@@ -26,6 +30,75 @@ static std::string Base64(const unsigned char* data, size_t length) {
 		out += i + 2 < length ? table[v & 63] : '=';
 	}
 	return out;
+}
+
+static std::string LowerAscii(const std::string& value) {
+	std::string result = value;
+	for (size_t i = 0; i < result.size(); ++i)
+		result[i] = (char)tolower((unsigned char)result[i]);
+	return result;
+}
+
+static std::string TrimAscii(const std::string& value) {
+	size_t first = value.find_first_not_of(" \t");
+	if (first == std::string::npos)
+		return std::string();
+	size_t last = value.find_last_not_of(" \t");
+	return value.substr(first, last - first + 1);
+}
+
+static bool HeaderValue(const std::string& headers, const char* wanted, std::string& value) {
+	value.clear();
+	bool found = false;
+	size_t at = headers.find("\r\n");
+	if (at == std::string::npos)
+		return false;
+	at += 2;
+	while (at < headers.size()) {
+		size_t end = headers.find("\r\n", at);
+		if (end == std::string::npos || end == at)
+			break;
+		std::string line = headers.substr(at, end - at);
+		size_t colon = line.find(':');
+		if (colon == std::string::npos || colon == 0)
+			return false;
+		if (LowerAscii(TrimAscii(line.substr(0, colon))) == wanted) {
+			if (found)
+				return false;
+			value = TrimAscii(line.substr(colon + 1));
+			found = true;
+		}
+		at = end + 2;
+	}
+	return found;
+}
+
+static bool ContainsHeaderToken(const std::string& value, const char* token) {
+	size_t at = 0;
+	while (at <= value.size()) {
+		size_t end = value.find(',', at);
+		if (end == std::string::npos)
+			end = value.size();
+		if (LowerAscii(TrimAscii(value.substr(at, end - at))) == token)
+			return true;
+		if (end == value.size())
+			break;
+		at = end + 1;
+	}
+	return false;
+}
+
+static std::string ExpectedWebSocketAccept(const std::string& key) {
+	static const char guid[] = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+	const std::string input = key + guid;
+	unsigned char digest[20];
+	if (mbedtls_sha1_ret((const unsigned char*)input.data(), input.size(), digest) != 0)
+		return std::string();
+	return Base64(digest, sizeof(digest));
+}
+
+static bool HasLineBreak(const std::string& value) {
+	return value.find('\r') != std::string::npos || value.find('\n') != std::string::npos;
 }
 
 // Reads until pending holds at least count bytes. Returns 1, 0 on timeout, -1 on close or error.
@@ -44,32 +117,68 @@ static int Fill(WebSocket* ws, size_t count) {
 
 WebSocket* WsConnect(const std::string& host, int port, const std::string& path, const std::string& protocol,
 	const std::string& origin, const std::string& userAgent, std::string& error) {
+	error.clear();
+	if (host.empty() || port < 1 || port > 65535 || path.empty() || path[0] != '/' ||
+		protocol.empty() || HasLineBreak(host) || HasLineBreak(path) || HasLineBreak(protocol) ||
+		HasLineBreak(origin) || HasLineBreak(userAgent)) {
+		error = "invalid WebSocket connection parameters";
+		return nullptr;
+	}
 	TlsConnection* tls = TlsConnect(host, port, error);
 	if (!tls)
 		return nullptr;
+
 	unsigned char nonce[16];
 	RandomBytes(nonce, sizeof(nonce));
-	std::string request = "GET " + path + " HTTP/1.1\r\nHost: " + host + "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
-		"Sec-WebSocket-Key: " + Base64(nonce, sizeof(nonce)) + "\r\nSec-WebSocket-Version: 13\r\n"
-		"Sec-WebSocket-Protocol: " + protocol + "\r\nOrigin: " + origin + "\r\nUser-Agent: " + userAgent + "\r\n\r\n";
+	const std::string key = Base64(nonce, sizeof(nonce));
+	const std::string expectedAccept = ExpectedWebSocketAccept(key);
+	if (expectedAccept.empty()) {
+		error = "computing WebSocket handshake digest failed";
+		TlsClose(tls);
+		return nullptr;
+	}
+	const std::string request = "GET " + path + " HTTP/1.1\r\nHost: " + host +
+		"\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: " + key +
+		"\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Protocol: " + protocol +
+		"\r\nOrigin: " + origin + "\r\nUser-Agent: " + userAgent + "\r\n\r\n";
 	if (!TlsWrite(tls, request.data(), request.size())) {
 		error = "sending the WebSocket handshake failed";
 		TlsClose(tls);
 		return nullptr;
 	}
-	WebSocket* ws = new WebSocket;
+	WebSocket* ws = new (std::nothrow) WebSocket;
+	if (!ws) {
+		error = "not enough memory for WebSocket";
+		TlsClose(tls);
+		return nullptr;
+	}
 	ws->tls = tls;
+	ws->fragmentedMessage = false;
+
 	size_t end;
 	while ((end = ws->pending.find("\r\n\r\n")) == std::string::npos) {
-		if (Fill(ws, ws->pending.size() + 1) != 1) {
-			error = "no WebSocket handshake reply";
+		if (ws->pending.size() >= 16 * 1024 || Fill(ws, ws->pending.size() + 1) != 1) {
+			error = "no complete WebSocket handshake reply";
 			WsClose(ws);
 			return nullptr;
 		}
 	}
-	std::string status = ws->pending.substr(0, ws->pending.find("\r\n"));
-	if (status.find(" 101 ") == std::string::npos) {
-		error = "WebSocket refused: " + status;
+	const std::string headerBlock = ws->pending.substr(0, end + 2);
+	const size_t statusEnd = headerBlock.find("\r\n");
+	const std::string status = statusEnd == std::string::npos ? std::string() : headerBlock.substr(0, statusEnd);
+	std::string upgrade, connection, accept, selectedProtocol;
+	if (status.compare(0, 13, "HTTP/1.1 101") != 0 ||
+		!HeaderValue(headerBlock, "upgrade", upgrade) ||
+		!HeaderValue(headerBlock, "connection", connection) ||
+		!HeaderValue(headerBlock, "sec-websocket-accept", accept) ||
+		(!HeaderValue(headerBlock, "sec-websocket-protocol", selectedProtocol) && selectedProtocol.size())) {
+		error = "invalid WebSocket upgrade response: " + status;
+		WsClose(ws);
+		return nullptr;
+	}
+	if (LowerAscii(upgrade) != "websocket" || !ContainsHeaderToken(connection, "upgrade") ||
+		accept != expectedAccept || (!selectedProtocol.empty() && selectedProtocol != protocol)) {
+		error = "WebSocket handshake validation failed";
 		WsClose(ws);
 		return nullptr;
 	}
