@@ -24,6 +24,16 @@ void TestJson()
     JsonFree(root);
 
     assert(JsonParse("{") == nullptr);
+    assert(JsonParse("{\"value\":1} trailing") == nullptr);
+    assert(JsonParse("{\"value\":01}") == nullptr);
+    assert(JsonParse("{\"value\":1e}") == nullptr);
+    assert(JsonParse("{\"value\":\"\\uD800\"}") == nullptr);
+    assert(JsonParse("{\"value\":\"\\uDC00\"}") == nullptr);
+    const std::string invalidControl = std::string("{\"value\":\"") + '\x01' + "\"}";
+    assert(JsonParse(invalidControl) == nullptr);
+    Json* surrogatePair = JsonParse("{\"value\":\"\\uD83D\\uDE00\"}");
+    assert(surrogatePair != nullptr);
+    JsonFree(surrogatePair);
 }
 
 void TestQr()
