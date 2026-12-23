@@ -1,4 +1,5 @@
 #include "http_xsdk.h"
+#include "http_protocol.h"
 
 #include "tls_xsdk.h"
 #include <algorithm>
@@ -40,60 +41,6 @@ bool IsValidHost(const std::string& host)
         labelStart = i + 1;
     }
     return true;
-}
-
-bool ParseDecimal(const std::string& text, size_t& value)
-{
-    if (text.empty())
-        return false;
-    size_t parsed = 0;
-    for (size_t i = 0; i < text.size(); ++i) {
-        if (text[i] < '0' || text[i] > '9')
-            return false;
-        const size_t digit = static_cast<size_t>(text[i] - '0');
-        if (parsed > (kMaxReply - digit) / 10)
-            return false;
-        parsed = parsed * 10 + digit;
-    }
-    value = parsed;
-    return true;
-}
-
-std::string Lower(std::string value)
-{
-    for (size_t i = 0; i < value.size(); ++i)
-        value[i] = static_cast<char>(std::tolower(static_cast<unsigned char>(value[i])));
-    return value;
-}
-
-bool Dechunk(const std::string& input, std::string& output)
-{
-    size_t cursor = 0;
-    output.clear();
-    for (;;) {
-        const size_t lineEnd = input.find("\r\n", cursor);
-        if (lineEnd == std::string::npos)
-            return false;
-        const std::string sizeText = input.substr(cursor, lineEnd - cursor);
-        char* end = nullptr;
-        const unsigned long chunkSize = std::strtoul(sizeText.c_str(), &end, 16);
-        if (end == sizeText.c_str() || (*end != 0 && *end != ';'))
-            return false;
-        cursor = lineEnd + 2;
-        if (chunkSize == 0) {
-            const size_t trailerEnd = input.find("\r\n\r\n", cursor);
-            return trailerEnd != std::string::npos ||
-                   (input.size() >= cursor + 2 && input.compare(cursor, 2, "\r\n") == 0);
-        }
-        if (chunkSize > input.size() - cursor ||
-            input.size() - cursor - static_cast<size_t>(chunkSize) < 2)
-            return false;
-        output.append(input, cursor, static_cast<size_t>(chunkSize));
-        cursor += static_cast<size_t>(chunkSize);
-        if (input.compare(cursor, 2, "\r\n") != 0)
-            return false;
-        cursor += 2;
-    }
 }
 
 bool WriteAll(TlsClient& client, const std::string& data)
@@ -289,72 +236,7 @@ bool HttpRequest(const char* method, const std::string& url,
     }
     TlsClientClose(client);
 
-    const size_t headerEnd = raw.find("\r\n\r\n");
-    if (headerEnd == std::string::npos || raw.compare(0, 5, "HTTP/") != 0) {
-        error = "server returned an invalid HTTP response";
-        return false;
-    }
-    const size_t statusSpace = raw.find(' ');
-    if (statusSpace == std::string::npos || statusSpace >= headerEnd) {
-        error = "server returned an invalid HTTP status line";
-        return false;
-    }
-    const char* statusText = raw.c_str() + statusSpace + 1;
-    if (statusText[0] < '1' || statusText[0] > '5' ||
-        statusText[1] < '0' || statusText[1] > '9' ||
-        statusText[2] < '0' || statusText[2] > '9' ||
-        (statusText[3] != ' ' && statusText[3] != '\r')) {
-        error = "server returned an invalid HTTP status code";
-        return false;
-    }
-    response.status = (statusText[0] - '0') * 100 +
-                      (statusText[1] - '0') * 10 + (statusText[2] - '0');
-    const std::string originalHeaders = raw.substr(0, headerEnd);
-    const std::string lowerHeaders = Lower(originalHeaders);
-    const size_t locationAt = lowerHeaders.find("\r\nlocation:");
-    if (locationAt != std::string::npos) {
-        const size_t valueStart = locationAt + 11;
-        const size_t valueEnd = originalHeaders.find("\r\n", valueStart);
-        size_t first = valueStart;
-        while (first < valueEnd && (originalHeaders[first] == ' ' || originalHeaders[first] == '\t'))
-            ++first;
-        if (valueEnd != std::string::npos)
-            response.location = originalHeaders.substr(first, valueEnd - first);
-    }
-
-    const std::string wireBody = raw.substr(headerEnd + 4);
-    if (std::strcmp(method, "HEAD") == 0 || response.status == 204 ||
-        response.status == 304) {
-        response.body.clear();
-        return true;
-    }
-    if (lowerHeaders.find("\r\ntransfer-encoding: chunked") != std::string::npos) {
-        if (!Dechunk(wireBody, response.body)) {
-            error = "incomplete or invalid chunked HTTP response";
-            return false;
-        }
-    } else {
-        response.body = wireBody;
-        const size_t lengthAt = lowerHeaders.find("\r\ncontent-length:");
-        if (lengthAt != std::string::npos) {
-            const size_t valueAt = lengthAt + 17;
-            const size_t valueEnd = lowerHeaders.find("\r\n", valueAt);
-            const std::string value = lowerHeaders.substr(valueAt,
-                valueEnd == std::string::npos ? std::string::npos : valueEnd - valueAt);
-            size_t first = 0, last = value.size(), expected = 0;
-            while (first < last && (value[first] == ' ' || value[first] == '\t'))
-                ++first;
-            while (last > first && (value[last - 1] == ' ' || value[last - 1] == '\t'))
-                --last;
-            if (!ParseDecimal(value.substr(first, last - first), expected) ||
-                response.body.size() < expected) {
-                error = "invalid or incomplete HTTP response body length";
-                return false;
-            }
-            response.body.resize(expected);
-        }
-    }
-    return true;
+    return ParseHttpResponse(method, raw, response, error);
 }
 
 } // namespace XenonNowXsdk
