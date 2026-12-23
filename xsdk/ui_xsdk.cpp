@@ -1,5 +1,6 @@
 #include "../src/ui.h"
 #include "../src/settings.h"
+#include "../src/video.h"
 #include "platform_legacy_xsdk.h"
 #include "imgui.h"
 #include "imgui_impl_xsdk.h"
@@ -7,6 +8,7 @@
 #include "xsdk/gpu.h"
 #include "xsdk/log.h"
 #include "xsdk/present.h"
+#include "xsdk/texture.h"
 #include <pthread.h>
 #include <vector>
 #include <string>
@@ -29,6 +31,123 @@ std::atomic<bool> providerDone(false), gameDone(false);
 bool codeBack = false, linkCancelled = false;
 uint32_t width = 0, height = 0;
 bool ready = false;
+XsdkTexture videoTexture{};
+bool videoTextureReady = false;
+int videoTextureWidth = 0, videoTextureHeight = 0;
+unsigned int lastVideoNumber = 0;
+uint32_t videoFence = 0;
+std::vector<uint32_t> videoPixels;
+
+static unsigned char ClampColour(int value) {
+    return static_cast<unsigned char>(value < 0 ? 0 : value > 255 ? 255 : value);
+}
+
+static void UpdateVideoTexture() {
+    VideoFrame frame{};
+    if (!VideoLockFrame(frame, lastVideoNumber))
+        return;
+
+    const bool sizeChanged = !videoTextureReady ||
+        videoTextureWidth != frame.width || videoTextureHeight != frame.height;
+    if (videoFence) {
+        const NTSTATUS waited = xsdk_gpu_wait(videoFence, 5000);
+        if (!NT_SUCCESS(waited)) {
+            VideoUnlockFrame();
+            xsdk_log_write("XenonNow: waiting for video texture fence failed: 0x%08X",
+                           static_cast<unsigned>(waited));
+            return;
+        }
+        videoFence = 0;
+    }
+
+    if (sizeChanged) {
+        if (videoTextureReady) {
+            xsdk_texture_free(&videoTexture);
+            videoTextureReady = false;
+        }
+        const NTSTATUS created = xsdk_texture_create(
+            &videoTexture, XSDK_FORMAT_A8R8G8B8,
+            static_cast<uint32_t>(frame.width), static_cast<uint32_t>(frame.height), 1, true);
+        if (!NT_SUCCESS(created)) {
+            VideoUnlockFrame();
+            xsdk_log_write("XenonNow: creating %dx%d video texture failed: 0x%08X",
+                           frame.width, frame.height, static_cast<unsigned>(created));
+            return;
+        }
+        videoTextureWidth = frame.width;
+        videoTextureHeight = frame.height;
+        videoTextureReady = true;
+        videoPixels.resize(static_cast<size_t>(frame.width) * frame.height);
+    }
+
+    const int widthPixels = frame.width;
+    const int heightPixels = frame.height;
+    for (int y = 0; y < heightPixels; ++y) {
+        const unsigned char* yp = frame.planes[0] + y * frame.pitches[0];
+        const unsigned char* up = frame.planes[1] + (y / 2) * frame.pitches[1];
+        const unsigned char* vp = frame.planes[2] + (y / 2) * frame.pitches[2];
+        for (int x = 0; x < widthPixels; ++x) {
+            const int yy = yp[x];
+            const int uu = static_cast<int>(up[x / 2]) - 128;
+            const int vv = static_cast<int>(vp[x / 2]) - 128;
+            int red, green, blue;
+            if (frame.fullRange) {
+                if (frame.bt601) {
+                    red   = (256 * yy + 359 * vv + 128) >> 8;
+                    green = (256 * yy -  88 * uu - 183 * vv + 128) >> 8;
+                    blue  = (256 * yy + 454 * uu + 128) >> 8;
+                } else {
+                    red   = (256 * yy + 403 * vv + 128) >> 8;
+                    green = (256 * yy -  48 * uu - 120 * vv + 128) >> 8;
+                    blue  = (256 * yy + 475 * uu + 128) >> 8;
+                }
+            } else {
+                const int luma = yy - 16;
+                if (frame.bt601) {
+                    red   = (298 * luma + 409 * vv + 128) >> 8;
+                    green = (298 * luma - 100 * uu - 208 * vv + 128) >> 8;
+                    blue  = (298 * luma + 516 * uu + 128) >> 8;
+                } else {
+                    red   = (298 * luma + 459 * vv + 128) >> 8;
+                    green = (298 * luma -  55 * uu - 136 * vv + 128) >> 8;
+                    blue  = (298 * luma + 541 * uu + 128) >> 8;
+                }
+            }
+            videoPixels[static_cast<size_t>(y) * widthPixels + x] =
+                0xFF000000U | (static_cast<uint32_t>(ClampColour(red)) << 16) |
+                (static_cast<uint32_t>(ClampColour(green)) << 8) | ClampColour(blue);
+        }
+    }
+    lastVideoNumber = frame.number;
+    VideoUnlockFrame();
+
+    xsdk_texture_upload(&videoTexture, 0, videoPixels.data(),
+                        static_cast<uint32_t>(widthPixels * sizeof(uint32_t)));
+    xsdk_gpu_invalidate(videoTexture.address, videoTexture.size_bytes);
+}
+
+static void DrawVideoBackground() {
+    if (!videoTextureReady)
+        return;
+    const float screenWidth = static_cast<float>(width);
+    const float screenHeight = static_cast<float>(height);
+    const float sourceAspect = static_cast<float>(videoTextureWidth) / videoTextureHeight;
+    const float screenAspect = screenWidth / screenHeight;
+    ImVec2 min(0.0f, 0.0f), max(screenWidth, screenHeight);
+    if (sourceAspect > screenAspect) {
+        const float visibleHeight = screenWidth / sourceAspect;
+        const float offset = (screenHeight - visibleHeight) * 0.5f;
+        min.y = offset;
+        max.y = screenHeight - offset;
+    } else {
+        const float visibleWidth = screenHeight * sourceAspect;
+        const float offset = (screenWidth - visibleWidth) * 0.5f;
+        min.x = offset;
+        max.x = screenWidth - offset;
+    }
+    ImGui::GetBackgroundDrawList()->AddImage(
+        (ImTextureID)(intptr_t)&videoTexture, min, max);
+}
 }
 bool UiInit() {
     NTSTATUS s = xsdk_gpu_open();
@@ -46,11 +165,15 @@ bool UiInit() {
 }
 void UiFrame() {
     if (!ready) return;
+    const uint32_t renderStarted = Ms();
+    UpdateVideoTexture();
     ImGui_ImplXsdk_NewFrame(width, height);
     ImGui::NewFrame();
+    DrawVideoBackground();
     pthread_mutex_lock(&lock);
     ImGui::SetNextWindowPos(ImVec2(28, 24), ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2((float)width - 56, (float)height - 48), ImGuiCond_Always);
+    ImGui::SetNextWindowBgAlpha(0.72f);
     ImGui::Begin("XenonNow - XSDK");
     ImGui::TextWrapped("%s", statusText.c_str());
     if (!playingTitle.empty()) ImGui::Text("Game: %s", playingTitle.c_str());
@@ -129,8 +252,10 @@ void UiFrame() {
         xsdk_gpu_set_target(width, height);
         ImGui_ImplXsdk_RenderDrawData(ImGui::GetDrawData());
         xsdk_gpu_resolve(address, width, height, 0xFF101820);
+        videoFence = xsdk_gpu_fence();
         xsdk_present_end();
     }
+    VideoNoteRender(Ms() - renderStarted);
 }
 void UiScreenshot() {}
 void UiSetStatus(const char* s) { pthread_mutex_lock(&lock); statusText = s ? s : ""; pthread_mutex_unlock(&lock); }
