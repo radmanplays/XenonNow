@@ -1,6 +1,8 @@
 cmake_minimum_required(VERSION 3.25)
 project(XenonNowXSDK LANGUAGES C CXX)
 
+include("${CMAKE_CURRENT_SOURCE_DIR}/ffmpeg.cmake")
+
 set(OPUS_BUILD_SHARED_LIBRARY OFF CACHE BOOL "" FORCE)
 set(OPUS_BUILD_TESTING OFF CACHE BOOL "" FORCE)
 set(OPUS_BUILD_PROGRAMS OFF CACHE BOOL "" FORCE)
@@ -56,12 +58,12 @@ add_library(xenonnow_core STATIC
     "../src/gfn.cpp"
     "../src/overlay.cpp"
     ui_xsdk.cpp
-    video_xsdk.cpp
+    "../src/video.cpp"
     audio_compat_xsdk.cpp
     update_xsdk.cpp)
 target_compile_definitions(xenonnow_core PRIVATE XENONNOW_XSDK=1)
 target_include_directories(xenonnow_core PRIVATE "${IMGUI_DIR}" "${IMGUI_DIR}/backends")
-target_link_libraries(xenonnow_core PUBLIC Opus::opus mbedtls mbedx509 mbedcrypto)
+target_link_libraries(xenonnow_core PUBLIC Opus::opus mbedtls mbedx509 mbedcrypto ffmpeg_avcodec ffmpeg_avutil)
 target_compile_options(xenonnow_core PRIVATE -Wall -Wextra -Werror)
 
 # XSDK application shell around the shared XenonNow login/catalog/session flow.
