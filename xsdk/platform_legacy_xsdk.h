@@ -45,6 +45,14 @@ typedef struct in_addr IN_ADDR;
 #endif
 
 struct XINPUT_GAMEPAD {
+    uint16_t wButtons;
+    uint8_t bLeftTrigger;
+    uint8_t bRightTrigger;
+    int16_t sThumbLX;
+    int16_t sThumbLY;
+    int16_t sThumbRX;
+    int16_t sThumbRY;
+};
 
 struct XINPUT_STATE {
     DWORD dwPacketNumber;
