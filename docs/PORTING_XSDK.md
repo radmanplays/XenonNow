@@ -133,3 +133,14 @@ binding, DNS endpoint resolution, datagram send, and poll-based receive with a
 caller-supplied wait limit. These primitives are suitable foundations for ICE,
 DTLS and RTP. The legacy WebRTC implementation still needs to be adapted to
 this interface, and its TLS/SRTP dependencies still need XSDK-compatible builds.
+
+## Verified-TLS client foundation
+
+Added an XSDK-facing Mbed TLS client wrapper with system entropy from
+`/dev/urandom`, CA-chain parsing, hostname verification, required certificate
+verification, a bounded TCP connect attempt, and TLS read/write/close methods.
+The XSDK build now checks out the XenosWorks Mbed TLS port and builds its
+static crypto, X.509 and TLS libraries alongside Opus. This is a reusable
+secure-transport foundation; the existing GeForce NOW HTTPS and WebRTC DTLS
+flows have not yet been migrated to it, and callers must provide the intended
+CA bundle.
