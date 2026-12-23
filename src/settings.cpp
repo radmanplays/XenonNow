@@ -1,8 +1,15 @@
 #include "settings.h"
+#if defined(XENONNOW_XSDK)
+#include "../xsdk/platform_legacy_xsdk.h"
+#else
 #include "platform.h"
+#endif
 #include "http.h"
 #include <stdlib.h>
 #include <stdio.h>
+#if !defined(_MSC_VER)
+#define _snprintf snprintf
+#endif
 
 const int RESOLUTION_WIDTH[RESOLUTION_COUNT] = { 960, 1280, 1920 };
 const int RESOLUTION_HEIGHT[RESOLUTION_COUNT] = { 544, 720, 1080 };
