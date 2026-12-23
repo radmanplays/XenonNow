@@ -1,6 +1,10 @@
 // GeForce NOW sign-in, CloudMatch session and NVST signalling. Protocol details follow OpenNOW-vita (MPL-2.0,
 // src/gfn/*.rs) and tools/gfnproto.py, which was tested against the live service first.
 #include "gfn.h"
+#if defined(XENONNOW_XSDK)
+#include <arpa/inet.h>
+#include "net_xsdk.h"
+#endif
 #include "update.h"
 #if defined(XENONNOW_XSDK)
 #include "../xsdk/platform_legacy_xsdk.h"
@@ -1111,6 +1115,17 @@ void StopSignalingThread(Signaling& s) {
 
 // A literal address, or one encoded in the first label of NVIDIA's host names (77-111-249-145.cloudmatchbeta...)
 bool AddressFromHost(const std::string& host, IN_ADDR& address) {
+#if defined(XENONNOW_XSDK)
+	std::string label = host.substr(0, host.find('.'));
+	unsigned int a = 0, b = 0, c = 0, d = 0;
+	char rest = 0;
+	if (sscanf(label.c_str(), "%u-%u-%u-%u%c", &a, &b, &c, &d, &rest) != 4 ||
+		a > 255 || b > 255 || c > 255 || d > 255)
+		return false;
+	const uint32_t hostOrder = (a << 24) | (b << 16) | (c << 8) | d;
+	address.s_addr = htonl(hostOrder);
+	return true;
+#else
 	std::string label = host.substr(0, host.find('.'));
 	unsigned int a, b, c, d;
 	char rest;
@@ -1121,12 +1136,18 @@ bool AddressFromHost(const std::string& host, IN_ADDR& address) {
 	address.S_un.S_un_b.s_b3 = (unsigned char)c;
 	address.S_un.S_un_b.s_b4 = (unsigned char)d;
 	return true;
+#endif
 }
 
 std::string AddressText(IN_ADDR address) {
 	char text[16];
+#if defined(XENONNOW_XSDK)
+	if (!inet_ntop(AF_INET, &address, text, sizeof(text)))
+		return "0.0.0.0";
+#else
 	_snprintf(text, sizeof(text), "%u.%u.%u.%u", address.S_un.S_un_b.s_b1, address.S_un.S_un_b.s_b2,
 		address.S_un.S_un_b.s_b3, address.S_un.S_un_b.s_b4);
+#endif
 	text[sizeof(text) - 1] = 0;
 	return text;
 }
