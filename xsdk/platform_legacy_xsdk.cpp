@@ -313,6 +313,11 @@ int XsdkIoctlSocket(int socketFd, long command, unsigned long* value)
 }
 
 
+volatile bool g_quitRequested = false;
+volatile bool g_streaming = false;
+volatile bool g_relaunch = false;
+volatile bool g_leaveRunning = false;
+
 namespace {
 bool NormalizeLegacyPath(const char* path, std::string& normalized)
 {
