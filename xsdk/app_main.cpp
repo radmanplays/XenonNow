@@ -62,9 +62,7 @@ int main() {
         }
 
         if (workerDone.load()) {
-            if (g_relaunch && (back || confirm))
-                break;
-            if (g_quitRequested)
+            if (!g_relaunch || g_quitRequested || (g_relaunch && (back || confirm)))
                 break;
         }
         Sleep(16);
