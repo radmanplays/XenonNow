@@ -58,6 +58,14 @@ jobs:
           ref: v1.5.2
           path: third_party/opus
 
+      - name: Check out XSDK Mbed TLS port
+        uses: actions/checkout@v4
+        with:
+          repository: xenosworks/mbedtls-xenon
+          ref: xenon
+          submodules: recursive
+          path: third_party/mbedtls-xenon
+
       - name: Build PowerPC xsdk toolchain
         run: |
           PREFIX="$HOME/xsdk-gcc" WORK="$HOME/xsdk-gcc-work" JOBS="$(nproc)" bash third_party/xsdk/tools/toolchain/build.sh
