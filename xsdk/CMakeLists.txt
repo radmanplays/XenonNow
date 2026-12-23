@@ -14,6 +14,12 @@ set(MBEDTLS_FATAL_WARNINGS OFF CACHE BOOL "" FORCE)
 set(DISABLE_PACKAGE_CONFIG_AND_INSTALL ON CACHE BOOL "" FORCE)
 add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../third_party/mbedtls-xenon" mbedtls-build)
 
+# WebRTC requires DTLS use_srtp (RFC 5764). The XSDK fork supports this extension,
+# but it is opt-in in its configuration.
+if(TARGET mbedtls)
+    target_compile_definitions(mbedtls PUBLIC MBEDTLS_SSL_DTLS_SRTP)
+endif()
+
 # Keep the original XDK application and its D3D9/FFmpeg implementation untouched.
 set(IMGUI_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../third_party/imgui-xenon")
 add_library(imgui STATIC
