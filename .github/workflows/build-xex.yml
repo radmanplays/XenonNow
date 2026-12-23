@@ -1,7 +1,11 @@
 name: Build Xbox 360 XEX
 
 on:
+  # Keep the legacy XDK workflow on the production branch only. The xsdk-port
+  # branch must not reinstall Visual Studio/XDK on every migration commit.
   push:
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
