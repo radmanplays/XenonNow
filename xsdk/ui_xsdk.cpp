@@ -1,5 +1,5 @@
 #include "../src/ui.h"
-#include "../src/platform.h"
+#include "platform_legacy_xsdk.h"
 #include "imgui.h"
 #include "imgui_impl_xsdk.h"
 #include "platform_xsdk.h"
