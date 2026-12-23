@@ -11,6 +11,7 @@ namespace XenonNowXsdk {
 struct TlsClient {
     int socketFd;
     bool initialized;
+    bool contextsReady;
     mbedtls_ssl_context ssl;
     mbedtls_ssl_config config;
     mbedtls_x509_crt trust;
