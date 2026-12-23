@@ -1,6 +1,11 @@
 #pragma once
 #include <string>
+#if defined(XENONNOW_XSDK)
+#include "net_xsdk.h"
+#include "../xsdk/platform_legacy_xsdk.h"
+#else
 #include "platform.h"
+#endif
 
 // TLS 1.2 client over a TCP socket (mbedTLS). Certificates are checked against src/ca_roots.h and the host name.
 struct TlsConnection;
