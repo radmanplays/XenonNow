@@ -257,6 +257,20 @@ void UiFrame() {
     }
     VideoNoteRender(Ms() - renderStarted);
 }
+void UiShutdown() {
+    if (videoFence) {
+        const NTSTATUS waited = xsdk_gpu_wait(videoFence, 5000);
+        if (!NT_SUCCESS(waited))
+            xsdk_log_write("XenonNow: waiting for final video frame failed: 0x%08X",
+                           static_cast<unsigned>(waited));
+        videoFence = 0;
+    }
+    if (videoTextureReady) {
+        xsdk_texture_free(&videoTexture);
+        videoTextureReady = false;
+    }
+    videoPixels.clear();
+}
 void UiScreenshot() {}
 void UiSetStatus(const char* s) { pthread_mutex_lock(&lock); statusText = s ? s : ""; pthread_mutex_unlock(&lock); }
 void UiShowCode(const char* url, const char* code) { pthread_mutex_lock(&lock); codeUrl = url ? url : ""; userCode = code ? code : ""; pthread_mutex_unlock(&lock); }
