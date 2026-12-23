@@ -1,5 +1,9 @@
 #pragma once
+#if defined(XENONNOW_XSDK)
+#include "../xsdk/platform_legacy_xsdk.h"
+#else
 #include "platform.h"
+#endif
 #include <string>
 
 // The subset of SCTP (RFC 4960) and DCEP (RFC 8832) WebRTC data channels need, carried over the DTLS connection:
