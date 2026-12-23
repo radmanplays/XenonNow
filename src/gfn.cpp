@@ -2,7 +2,11 @@
 // src/gfn/*.rs) and tools/gfnproto.py, which was tested against the live service first.
 #include "gfn.h"
 #include "update.h"
+#if defined(XENONNOW_XSDK)
+#include "../xsdk/platform_legacy_xsdk.h"
+#else
 #include "platform.h"
+#endif
 #include "http.h"
 #include "json.h"
 #include "ws.h"
