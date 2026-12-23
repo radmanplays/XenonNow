@@ -7,6 +7,9 @@
 #include <netdb.h>
 #include <poll.h>
 #include <sys/socket.h>
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <cstring>
 #include <sys/time.h>
 #include <unistd.h>
 #include "xsdk/kernel.h"
@@ -156,6 +159,84 @@ int ConnectTcp(const char* host, uint16_t port, int timeoutMs)
     }
     freeaddrinfo(addresses);
     return connected;
+}
+
+
+int CreateUdpSocket(int addressFamily)
+{
+    return socket(addressFamily, SOCK_DGRAM, 0);
+}
+
+bool BindUdpSocket(int socketFd, uint16_t port)
+{
+    if (socketFd < 0)
+        return false;
+    sockaddr_storage current{};
+    socklen_t currentLength = sizeof(current);
+    if (getsockname(socketFd, reinterpret_cast<sockaddr*>(&current), &currentLength) != 0)
+        return false;
+    if (current.ss_family == AF_INET) {
+        sockaddr_in address{};
+        address.sin_family = AF_INET;
+        address.sin_addr.s_addr = htonl(INADDR_ANY);
+        address.sin_port = htons(port);
+        return bind(socketFd, reinterpret_cast<sockaddr*>(&address), sizeof(address)) == 0;
+    }
+    if (current.ss_family == AF_INET6) {
+        sockaddr_in6 address{};
+        address.sin6_family = AF_INET6;
+        address.sin6_addr = in6addr_any;
+        address.sin6_port = htons(port);
+        return bind(socketFd, reinterpret_cast<sockaddr*>(&address), sizeof(address)) == 0;
+    }
+    return false;
+}
+
+bool ResolveUdpEndpoint(const char* host, uint16_t port, UdpEndpoint& endpoint)
+{
+    if (!host || !*host)
+        return false;
+    char service[6];
+    std::snprintf(service, sizeof(service), "%u", static_cast<unsigned>(port));
+    addrinfo hints{};
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_DGRAM;
+    addrinfo* result = nullptr;
+    if (getaddrinfo(host, service, &hints, &result) != 0 || !result)
+        return false;
+    endpoint.length = static_cast<socklen_t>(result->ai_addrlen);
+    std::memcpy(&endpoint.address, result->ai_addr, result->ai_addrlen);
+    freeaddrinfo(result);
+    return true;
+}
+
+int SendUdpTo(int socketFd, const void* data, size_t size, const UdpEndpoint& endpoint)
+{
+    if (socketFd < 0 || (!data && size) || !endpoint.length)
+        return -1;
+    const ssize_t sent = sendto(socketFd, data, size, 0,
+        reinterpret_cast<const sockaddr*>(&endpoint.address), endpoint.length);
+    return sent < 0 ? -1 : static_cast<int>(sent);
+}
+
+int ReceiveUdpFrom(int socketFd, void* buffer, size_t capacity,
+                   int timeoutMs, UdpEndpoint& endpoint)
+{
+    if (socketFd < 0 || !buffer || !capacity || timeoutMs < 0)
+        return -1;
+    pollfd descriptor{};
+    descriptor.fd = socketFd;
+    descriptor.events = POLLIN;
+    int ready;
+    do {
+        ready = poll(&descriptor, 1, timeoutMs);
+    } while (ready < 0 && errno == EINTR);
+    if (ready <= 0 || !(descriptor.revents & POLLIN))
+        return ready == 0 ? 0 : -1;
+    endpoint.length = sizeof(endpoint.address);
+    const ssize_t received = recvfrom(socketFd, buffer, capacity, 0,
+        reinterpret_cast<sockaddr*>(&endpoint.address), &endpoint.length);
+    return received < 0 ? -1 : static_cast<int>(received);
 }
 
 void CloseSocket(int socketFd)
