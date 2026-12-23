@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <string>
+#include <netinet/in.h>
 
 // XSDK implementation of the small TLS API consumed by src/ws.cpp.
 // Proxy tunnelling remains unsupported and is rejected explicitly.
@@ -15,6 +16,15 @@ struct Proxy {
 };
 
 struct TlsConnection;
+
+// Compatibility services used by the existing ICE/DTLS transport.
+bool NetInit();
+int OpenSocket(int socketType, int protocol);
+bool NetResolve(const std::string& host, struct in_addr& address, std::string& error);
+bool ProxyParse(const std::string& text, Proxy& proxy, std::string& error);
+bool TlsInit();
+void* TlsRandomContext();
+std::string TlsError(int errorCode);
 
 TlsConnection* TlsConnect(const std::string& host, int port,
                           std::string& error, const Proxy* proxy = nullptr);
