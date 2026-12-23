@@ -3,6 +3,7 @@
 // not yet the XenonNow streaming application.
 #include "imgui.h"
 #include "imgui_impl_xsdk.h"
+#include "platform_xsdk.h"
 #include "xsdk/gpu.h"
 #include "xsdk/log.h"
 #include "xsdk/present.h"
