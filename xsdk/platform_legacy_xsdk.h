@@ -7,7 +7,6 @@
 #include <cerrno>
 #include <fcntl.h>
 #include <netinet/in.h>
-#include <sys/ioctl.h>
 #include <sys/select.h>
 #include <sys/socket.h>
 #include <sys/time.h>
@@ -78,4 +77,8 @@ bool DeleteFileString(const char* path);
 #endif
 #ifndef _vsnprintf
 #define _vsnprintf vsnprintf
+#endif
+
+#ifndef FIONBIO
+#define FIONBIO 0x584E
 #endif
