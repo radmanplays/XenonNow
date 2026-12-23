@@ -50,3 +50,32 @@ The current build is not just using the XDK as a compiler:
 
 A workflow that only builds XSDK or its sample titles does not count as a XenonNow build. The migration is complete
 only when the workflow compiles XenonNow's application sources and uploads `XenonNow.xex`.
+
+
+## Bring-up work added
+
+The branch now has an isolated `xsdk/` CMake project and
+`.github/workflows/build-xsdk.yml`. The workflow builds the xsdk GCC toolchain,
+builds `libxsdk.a`, compiles the xsdk-native Dear ImGui backend and packages
+`xenonnow_xsdk_bootstrap.xex`. The bootstrap exercises GPU initialization,
+720p presentation, controller navigation and ImGui rendering. It is intentionally
+labelled a bring-up executable: it does not contain XenonNow's catalogue,
+authentication, GeForce NOW networking, WebRTC, Opus or H.264 playback.
+
+The workflow pins xsdk to `9e6de98f6b5d737bce0fecd2864edae94bdd2637` and uses
+the `xenon` branch of `xenosworks/imgui-xenon`. The generated XEX is a CI
+artifact for inspection; CI cannot prove it runs on an RGH/JTAG console.
+
+## Next implementation work
+
+1. Introduce an XSDK platform implementation for logging, monotonic time,
+   wall-clock time, entropy, files, POSIX sockets and pthread synchronization.
+2. Port controller handling to `INPUT_STATE` and keep the existing input packet
+   serialization unchanged.
+3. Replace the XAudio2 output backend with SDL-xenon's audio device or FAudio-xenon,
+   preserving the Opus jitter buffer and queue/underrun policy.
+4. Replace the D3D9 drawing and image paths with XSDK GPU textures and the
+   ImGui XSDK backend; this requires rebuilding the current UI screens rather
+   than compiling the existing D3D9 implementation.
+5. Port and validate FFmpeg and the VMX code, then integrate WebRTC and stream
+   rendering before calling the application port complete.
