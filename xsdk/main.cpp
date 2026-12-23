@@ -4,6 +4,8 @@
 #include "imgui.h"
 #include "imgui_impl_xsdk.h"
 #include "platform_xsdk.h"
+#include "audio_xsdk.h"
+#include <string>
 #include "xsdk/gpu.h"
 #include "xsdk/log.h"
 #include "xsdk/present.h"
@@ -65,7 +67,7 @@ int main()
         ImGui::Begin("XenonNow - xsdk port");
         ImGui::TextUnformatted("XSDK graphics, presentation and controller are active.");
         ImGui::Separator();
-        ImGui::TextUnformatted("This is a migration test, not the streaming client.");
+        ImGui::TextUnformatted("This is a migration test, not the streaming client.");\n        ImGui::Text("Opus/XSDK audio pipeline: %s", audioReady ? "initialized" : "unavailable");
         ImGui::TextUnformatted("Next: platform services, networking, audio and video.");
         ImGui::End();
         ImGui::Render();
@@ -83,7 +85,7 @@ int main()
         xsdk_present_end();
     }
 
-    ImGui_ImplXsdk_Shutdown();
+    if (audioReady)\n        XenonNowXsdk::AudioStreamStop();\n    ImGui_ImplXsdk_Shutdown();
     ImGui::DestroyContext();
     xsdk_present_close();
     status = xsdk_gpu_close();
