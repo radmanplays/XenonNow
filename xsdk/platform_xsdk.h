@@ -10,6 +10,7 @@
 // POSIX-facing services used by the XSDK application port.
 namespace XenonNowXsdk {
 uint64_t MonotonicMilliseconds();
+uint64_t MonotonicMicroseconds();
 uint64_t UnixSeconds();
 void SleepMilliseconds(uint32_t milliseconds);
 bool ReadFile(const char* path, std::string& out);
