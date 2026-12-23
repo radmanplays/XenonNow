@@ -25,7 +25,11 @@
 #include <fcntl.h>
 
 
+static const uint32_t XSDK_THREAD_MAGIC = 0x58544844U;
+static const uint32_t XSDK_EVENT_MAGIC = 0x58455654U;
+
 struct XsdkThreadHandle {
+    uint32_t magic;
     pthread_t native;
     pthread_mutex_t mutex;
     pthread_cond_t condition;
@@ -93,6 +97,7 @@ HANDLE CreateThread(void*, size_t stackSize, LPTHREAD_START_ROUTINE start,
         delete handle;
         return 0;
     }
+    handle->magic = XSDK_THREAD_MAGIC;
     handle->start = start;
     handle->context = context;
     handle->released = (flags & CREATE_SUSPENDED) == 0;
@@ -112,9 +117,66 @@ HANDLE CreateThread(void*, size_t stackSize, LPTHREAD_START_ROUTINE start,
     return static_cast<HANDLE>(reinterpret_cast<uintptr_t>(handle));
 }
 
+struct XsdkEventHandle {
+    uint32_t magic;
+    pthread_mutex_t mutex;
+    pthread_cond_t condition;
+    bool manualReset;
+    bool signaled;
+};
+
+static void* XsdkPointerFromHandle(HANDLE value)
+{
+    return reinterpret_cast<void*>(static_cast<uintptr_t>(value));
+}
 static XsdkThreadHandle* XsdkThreadFromHandle(HANDLE value)
 {
-    return reinterpret_cast<XsdkThreadHandle*>(static_cast<uintptr_t>(value));
+    return static_cast<XsdkThreadHandle*>(XsdkPointerFromHandle(value));
+}
+static XsdkEventHandle* XsdkEventFromHandle(HANDLE value)
+{
+    return static_cast<XsdkEventHandle*>(XsdkPointerFromHandle(value));
+}
+
+HANDLE CreateEvent(void*, BOOL manualReset, BOOL initialState, const char*)
+{
+    XsdkEventHandle* event = new (std::nothrow) XsdkEventHandle{};
+    if (!event)
+        return 0;
+    if (pthread_mutex_init(&event->mutex, nullptr) != 0) {
+        delete event;
+        return 0;
+    }
+    if (pthread_cond_init(&event->condition, nullptr) != 0) {
+        pthread_mutex_destroy(&event->mutex);
+        delete event;
+        return 0;
+    }
+    event->magic = XSDK_EVENT_MAGIC;
+    event->manualReset = manualReset != 0;
+    event->signaled = initialState != 0;
+    return static_cast<HANDLE>(reinterpret_cast<uintptr_t>(event));
+}
+
+BOOL SetEvent(HANDLE value)
+{
+    XsdkEventHandle* event = XsdkEventFromHandle(value);
+    if (!event || event->magic != XSDK_EVENT_MAGIC)
+        return FALSE;
+    pthread_mutex_lock(&event->mutex);
+    event->signaled = true;
+    if (event->manualReset)
+        pthread_cond_broadcast(&event->condition);
+    else
+        pthread_cond_signal(&event->condition);
+    pthread_mutex_unlock(&event->mutex);
+    return TRUE;
+}
+
+BOOL SetThreadPriority(HANDLE, int)
+{
+    // XSDK's pthread backend has no Windows priority mapping.
+    return TRUE;
 }
 
 DWORD ResumeThread(HANDLE value)
@@ -132,8 +194,31 @@ DWORD ResumeThread(HANDLE value)
 
 DWORD WaitForSingleObject(HANDLE value, DWORD milliseconds)
 {
+    void* opaque = XsdkPointerFromHandle(value);
+    if (!opaque)
+        return WAIT_TIMEOUT;
+    const uint32_t magic = *static_cast<const uint32_t*>(opaque);
+    if (magic == XSDK_EVENT_MAGIC) {
+        XsdkEventHandle* event = XsdkEventFromHandle(value);
+        pthread_mutex_lock(&event->mutex);
+        int result = 0;
+        if (milliseconds == INFINITE) {
+            while (!event->signaled && result == 0)
+                result = pthread_cond_wait(&event->condition, &event->mutex);
+        } else {
+            timespec deadline{};
+            DeadlineFromNow(milliseconds, deadline);
+            while (!event->signaled && result == 0)
+                result = pthread_cond_timedwait(&event->condition, &event->mutex, &deadline);
+        }
+        const bool signaled = event->signaled;
+        if (signaled && !event->manualReset)
+            event->signaled = false;
+        pthread_mutex_unlock(&event->mutex);
+        return signaled ? WAIT_OBJECT_0 : WAIT_TIMEOUT;
+    }
     XsdkThreadHandle* handle = XsdkThreadFromHandle(value);
-    if (!handle)
+    if (handle->magic != XSDK_THREAD_MAGIC)
         return WAIT_TIMEOUT;
     pthread_mutex_lock(&handle->mutex);
     int result = 0;
@@ -156,8 +241,20 @@ DWORD WaitForSingleObject(HANDLE value, DWORD milliseconds)
 
 BOOL CloseHandle(HANDLE value)
 {
+    void* opaque = XsdkPointerFromHandle(value);
+    if (!opaque)
+        return FALSE;
+    const uint32_t magic = *static_cast<const uint32_t*>(opaque);
+    if (magic == XSDK_EVENT_MAGIC) {
+        XsdkEventHandle* event = XsdkEventFromHandle(value);
+        pthread_cond_destroy(&event->condition);
+        pthread_mutex_destroy(&event->mutex);
+        event->magic = 0;
+        delete event;
+        return TRUE;
+    }
     XsdkThreadHandle* handle = XsdkThreadFromHandle(value);
-    if (!handle)
+    if (handle->magic != XSDK_THREAD_MAGIC)
         return FALSE;
     pthread_mutex_lock(&handle->mutex);
     if (handle->completed) {
@@ -321,6 +418,16 @@ int XsdkIoctlSocket(int socketFd, long command, unsigned long* value)
     return -1;
 }
 
+
+extern "C" {
+volatile long gfn_pthread_next = 0;
+int ff_gfn_use_vmx = 0;
+int ptw32_processInitialize(void) { return 0; }
+int ff_h264qpel_vmx_selftest(void) { return 0; }
+int ff_h264chroma_vmx_selftest(void) { return 0; }
+int ff_h264deblock_vmx_selftest(void) { return 0; }
+int ff_h264idct_vmx_selftest(void) { return 0; }
+}
 
 volatile bool g_quitRequested = false;
 volatile bool g_streaming = false;
