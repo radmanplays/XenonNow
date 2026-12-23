@@ -49,6 +49,7 @@ void TlsClientInit(TlsClient& client)
 {
     client.socketFd = -1;
     client.initialized = false;
+    client.contextsReady = true;
     mbedtls_ssl_init(&client.ssl);
     mbedtls_ssl_config_init(&client.config);
     mbedtls_x509_crt_init(&client.trust);
@@ -127,10 +128,13 @@ void TlsClientClose(TlsClient& client)
         CloseSocket(client.socketFd);
         client.socketFd = -1;
     }
-    mbedtls_ssl_free(&client.ssl);
-    mbedtls_ssl_config_free(&client.config);
-    mbedtls_x509_crt_free(&client.trust);
-    mbedtls_ctr_drbg_free(&client.random);
+    if (client.contextsReady) {
+        mbedtls_ssl_free(&client.ssl);
+        mbedtls_ssl_config_free(&client.config);
+        mbedtls_x509_crt_free(&client.trust);
+        mbedtls_ctr_drbg_free(&client.random);
+        client.contextsReady = false;
+    }
 }
 
 } // namespace XenonNowXsdk
