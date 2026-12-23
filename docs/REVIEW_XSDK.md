@@ -89,3 +89,12 @@ This is compile-level integration only: the bootstrap entry point does not yet i
 The original `src/settings.cpp` is now compiled in the XSDK target. Its settings names, defaults, validation and save format are preserved. The XSDK legacy-platform shim provides monotonic milliseconds, wall-clock seconds, OS-backed random bytes, logging, sleep, and relative file read/write/delete operations. Xbox `game:\\` paths are mapped into the title's current working directory; paths containing a parent-directory component are rejected.
 
 This path mapping still needs validation on real XSDK storage and RGH/JTAG hardware. Random-source failure is logged and currently requires a fail-closed follow-up so cryptographic callers cannot proceed with an all-zero buffer. API proxy support remains unavailable and fails closed through `HttpSetProxy`.
+
+
+### TLS handshake retries and WebSocket protocol validation
+
+The XSDK TLS client now retries mbedTLS handshake WANT_READ/WANT_WRITE states while polling the socket until a monotonic connection deadline, rather than treating the first nonblocking step as a handshake failure. Certificate-chain and hostname verification remain mandatory.
+
+The WebSocket implementation now validates the RFC 6455 server accept digest, HTTP/1.1 101 status, Upgrade/Connection headers, and exact selected subprotocol. Its frame reader rejects masked server frames, reserved bits, invalid opcodes, non-canonical extended lengths, oversized payloads, and malformed fragmentation/control-frame combinations; ping frames receive a pong. The HTTP upgrade parser has been separated into `src/ws_protocol.cpp` and is covered by host regression tests including the RFC example accept value, incorrect digest/protocol, duplicate required header, refused status and control-byte cases.
+
+The complete client still does not call `GfnRun()` from the XSDK entry point. The WebSocket/TLS path is a reusable core component; it is not evidence that the full NVIDIA login, session negotiation, ICE, DTLS-SRTP and media pipeline is running.
