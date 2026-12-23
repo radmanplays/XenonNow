@@ -94,3 +94,9 @@ The bootstrap CMake target now compiles this adapter, so the cross-compiler
 checks it rather than leaving it as unbuilt source. These helpers are still
 not wired into the legacy `src/` application code; they are the first portable
 platform seam for that integration.
+
+Controller reads are now routed through `XenonNowXsdk::PollController`, which
+copies XAM's packet number, button mask, triggers and four analog axes into a
+platform-neutral state structure. The bootstrap converts that structure to
+the XSDK gamepad type expected by the ImGui backend. This validates the
+controller seam independently of the legacy XInput code.
