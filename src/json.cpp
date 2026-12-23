@@ -2,7 +2,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
-#include <math.h>
+#include <cmath>
 #if !defined(_MSC_VER)
 #define _snprintf snprintf
 #define _vsnprintf vsnprintf
