@@ -9,6 +9,7 @@
 #include <pthread.h>
 #include <vector>
 #include <string>
+#include <atomic>
 
 namespace {
 pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
@@ -16,7 +17,8 @@ std::string statusText = "Starting XenonNow";
 std::string codeUrl, userCode, playingTitle;
 std::vector<std::string> providers, gameNames;
 int selectedProvider = 0, selectedGame = -1;
-bool providerDone = false, gameDone = false, codeBack = false, linkCancelled = false;
+std::atomic<bool> providerDone(false), gameDone(false);
+bool codeBack = false, linkCancelled = false;
 uint32_t width = 0, height = 0;
 bool ready = false;
 }
@@ -50,6 +52,7 @@ void UiFrame() {
         ImGui::TextWrapped("%s", codeUrl.c_str());
         ImGui::Text("Sign-in code: %s", userCode.c_str());
         if (ImGui::Button("Back")) codeBack = true;
+        if (ImGui::Button("Cancel linking")) linkCancelled = true;
     }
     if (!providers.empty() && !providerDone) {
         ImGui::Separator();
