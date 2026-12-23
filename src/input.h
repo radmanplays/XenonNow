@@ -1,5 +1,9 @@
 #pragma once
+#if defined(XENONNOW_XSDK)
+#include "../xsdk/platform_legacy_xsdk.h"
+#else
 #include "platform.h"
+#endif
 #include <string>
 
 // GeForce NOW's input channel format (OpenNOW-vita's input_protocol.rs): controller state in XInput conventions,
