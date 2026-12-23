@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <pthread.h>
 #include <string>
+#include "xsdk/kernel.h"
 
 // POSIX-facing services used by the XSDK application port.
 namespace XenonNowXsdk {
@@ -27,4 +28,13 @@ bool InitializeMutex(Mutex& mutex);
 void DestroyMutex(Mutex& mutex);
 void LockMutex(Mutex& mutex);
 void UnlockMutex(Mutex& mutex);
+
+struct ControllerState {
+    uint32_t packetNumber;
+    uint16_t buttons;
+    uint8_t leftTrigger;
+    uint8_t rightTrigger;
+    int16_t leftX, leftY, rightX, rightY;
+};
+bool PollController(uint32_t userIndex, ControllerState& state);
 }
