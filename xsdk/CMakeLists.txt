@@ -41,6 +41,9 @@ add_library(xenonnow_core STATIC
     "../src/qr.cpp"
     "../src/sdp.cpp"
     "../src/ws_protocol.cpp"
+    "../src/input.cpp"
+    "../src/sctp.cpp"
+    "../src/webrtc.cpp"
     "../src/net_xsdk.cpp"
     "../src/ws.cpp")
 target_compile_definitions(xenonnow_core PRIVATE XENONNOW_XSDK=1)
