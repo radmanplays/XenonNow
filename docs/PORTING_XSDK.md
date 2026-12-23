@@ -128,9 +128,10 @@ network packet were independently rounded to an XSDK audio frame.
 
 ## Datagram networking adapter
 
-The platform layer now exposes IPv4/IPv6 UDP socket creation, wildcard
-binding, DNS endpoint resolution, datagram send, and poll-based receive with a
-caller-supplied wait limit. These primitives are suitable foundations for ICE,
+The platform layer now exposes IPv4 UDP socket creation, wildcard binding,
+DNS endpoint resolution, datagram send, and poll-based receive with a
+caller-supplied wait limit. IPv6 is intentionally not advertised because the
+current XSDK socket headers do not expose the IPv6 address-family definitions. These primitives are suitable foundations for ICE,
 DTLS and RTP. The legacy WebRTC implementation still needs to be adapted to
 this interface, and its TLS/SRTP dependencies still need XSDK-compatible builds.
 
