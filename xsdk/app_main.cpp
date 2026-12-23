@@ -30,6 +30,11 @@ int main() {
     HANDLE worker = CreateThread(nullptr, 256 * 1024, Worker, nullptr, 0, nullptr);
     if (!worker) {
         xsdk_log_write("XenonNow XSDK: could not create application worker");
+        UiShutdown();
+        ImGui_ImplXsdk_Shutdown();
+        ImGui::DestroyContext();
+        xsdk_present_close();
+        xsdk_gpu_close();
         return 2;
     }
 
@@ -70,6 +75,7 @@ int main() {
 
     WaitForSingleObject(worker, INFINITE);
     CloseHandle(worker);
+    UiShutdown();
     ImGui_ImplXsdk_Shutdown();
     ImGui::DestroyContext();
     xsdk_present_close();
