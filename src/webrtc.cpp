@@ -676,6 +676,12 @@ void OnChannelMessage(void* context, int stream, const std::string& label, const
 	Log("Data channel \"%s\": %u bytes", label.c_str(), (unsigned)length);
 }
 
+#if defined(XENONNOW_XSDK)
+#define XENONNOW_SRTP_PROFILE(info) ((info).private_chosen_dtls_srtp_profile)
+#else
+#define XENONNOW_SRTP_PROFILE(info) ((info).chosen_dtls_srtp_profile)
+#endif
+
 void OnHandshakeDone(Media* m) {
 	const mbedtls_x509_crt* peer = mbedtls_ssl_get_peer_cert(&m->ssl);
 	if (!peer) {
@@ -690,9 +696,9 @@ void OnHandshakeDone(Media* m) {
 	mbedtls_dtls_srtp_info srtp;
 	mbedtls_ssl_get_dtls_srtp_negotiation_result(&m->ssl, &srtp);
 	size_t tagLength;
-	if (srtp.chosen_dtls_srtp_profile == MBEDTLS_TLS_SRTP_AES128_CM_HMAC_SHA1_80)
+	if (XENONNOW_SRTP_PROFILE(srtp) == MBEDTLS_TLS_SRTP_AES128_CM_HMAC_SHA1_80)
 		tagLength = 10;
-	else if (srtp.chosen_dtls_srtp_profile == MBEDTLS_TLS_SRTP_AES128_CM_HMAC_SHA1_32)
+	else if (XENONNOW_SRTP_PROFILE(srtp) == MBEDTLS_TLS_SRTP_AES128_CM_HMAC_SHA1_32)
 		tagLength = 4;
 	else {
 		Fail(m, "the server didn't agree to an SRTP profile");
