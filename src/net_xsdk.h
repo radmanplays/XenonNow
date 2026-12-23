@@ -19,6 +19,7 @@ struct TlsConnection;
 
 // Compatibility services used by the existing ICE/DTLS transport.
 bool NetInit();
+struct in_addr NetLocalAddress();
 int OpenSocket(int socketType, int protocol);
 bool NetResolve(const std::string& host, struct in_addr& address, std::string& error);
 bool ProxyParse(const std::string& text, Proxy& proxy, std::string& error);
