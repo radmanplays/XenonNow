@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
+#include <math.h>
 #if !defined(_MSC_VER)
 #define _snprintf snprintf
 #define _vsnprintf vsnprintf
@@ -62,6 +63,8 @@ bool ParseString(Parser& s, std::string& out) {
 		if (c == '"')
 			return true;
 		if (c != '\\') {
+			if ((unsigned char)c < 0x20)
+				return false;
 			out += c;
 			continue;
 		}
@@ -81,12 +84,16 @@ bool ParseString(Parser& s, std::string& out) {
 			unsigned int code;
 			if (!ParseHex4(s, code))
 				return false;
-			if (code >= 0xD800 && code < 0xDC00 && s.end - s.p >= 6 && s.p[0] == '\\' && s.p[1] == 'u') {
+			if (code >= 0xD800 && code <= 0xDBFF) {
+				if (s.end - s.p < 6 || s.p[0] != '\\' || s.p[1] != 'u')
+					return false;
 				s.p += 2;
 				unsigned int low;
-				if (!ParseHex4(s, low))
+				if (!ParseHex4(s, low) || low < 0xDC00 || low > 0xDFFF)
 					return false;
 				code = 0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00);
+			} else if (code >= 0xDC00 && code <= 0xDFFF) {
+				return false;
 			}
 			AppendUtf8(out, code);
 			break;
@@ -175,14 +182,50 @@ Json* ParseValue(Parser& s) {
 		node = NewNode(JSON_NULL);
 		s.p += 4;
 	} else if (c == '-' || (c >= '0' && c <= '9')) {
-		char buffer[64];
-		int length = 0;
-		while (s.p < s.end && length < 63 && strchr("+-0123456789.eE", *s.p))
-			buffer[length++] = *s.p++;
-		buffer[length] = 0;
-		node = NewNode(JSON_NUMBER);
-		node->number = strtod(buffer, nullptr);
-	}
+		const char* start = s.p;
+		bool valid = true;
+		if (*s.p == '-')
+			s.p++;
+		if (s.p >= s.end) {
+			valid = false;
+		} else if (*s.p == '0') {
+			s.p++;
+			if (s.p < s.end && *s.p >= '0' && *s.p <= '9')
+				valid = false;
+		} else if (*s.p >= '1' && *s.p <= '9') {
+			do { s.p++; } while (s.p < s.end && *s.p >= '0' && *s.p <= '9');
+		} else {
+			valid = false;
+		}
+		if (valid && s.p < s.end && *s.p == '.') {
+			s.p++;
+			if (s.p >= s.end || *s.p < '0' || *s.p > '9') {
+				valid = false;
+			} else {
+				do { s.p++; } while (s.p < s.end && *s.p >= '0' && *s.p <= '9');
+			}
+		}
+		if (valid && s.p < s.end && (*s.p == 'e' || *s.p == 'E')) {
+			s.p++;
+			if (s.p < s.end && (*s.p == '+' || *s.p == '-'))
+				s.p++;
+			if (s.p >= s.end || *s.p < '0' || *s.p > '9') {
+				valid = false;
+			} else {
+				do { s.p++; } while (s.p < s.end && *s.p >= '0' && *s.p <= '9');
+			}
+		}
+		if (valid) {
+			const std::string numberText(start, static_cast<size_t>(s.p - start));
+			char* parsedEnd = nullptr;
+			const double number = strtod(numberText.c_str(), &parsedEnd);
+			if (!parsedEnd || *parsedEnd || !std::isfinite(number)) {
+				valid = false;
+			} else {
+				node = NewNode(JSON_NUMBER);
+				node->number = number;
+			}
+		}
 	s.depth--;
 	return node;
 }
@@ -194,7 +237,13 @@ Json* JsonParse(const std::string& text) {
 	s.p = text.c_str();
 	s.end = s.p + text.size();
 	s.depth = 0;
-	return ParseValue(s);
+	Json* result = ParseValue(s);
+	SkipSpace(s);
+	if (!result || s.p != s.end) {
+		JsonFree(result);
+		return nullptr;
+	}
+	return result;
 }
 
 void JsonFree(Json* json) {
