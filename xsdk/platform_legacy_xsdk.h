@@ -138,3 +138,8 @@ bool DeleteFileString(const char* path);
 #ifndef FIONBIO
 #define FIONBIO 0x584E
 #endif
+
+extern volatile bool g_quitRequested;
+extern volatile bool g_streaming;
+extern volatile bool g_relaunch;
+extern volatile bool g_leaveRunning;
