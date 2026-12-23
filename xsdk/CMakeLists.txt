@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(XenonNowXSDKBootstrap LANGUAGES C CXX)
+project(XenonNowXSDK LANGUAGES C CXX)
 
 set(OPUS_BUILD_SHARED_LIBRARY OFF CACHE BOOL "" FORCE)
 set(OPUS_BUILD_TESTING OFF CACHE BOOL "" FORCE)
@@ -24,27 +24,31 @@ add_library(imgui STATIC
 target_include_directories(imgui PUBLIC "${IMGUI_DIR}" "${IMGUI_DIR}/backends")
 target_compile_definitions(imgui PUBLIC IMGUI_DISABLE_DEFAULT_SHELL_FUNCTIONS)
 
-add_executable(xenonnow_xsdk_bootstrap
-    main.cpp
+# Platform, TLS/HTTPS, audio, and portable application logic are collected into
+# a reusable library so the future full-client entry point does not duplicate
+# the bring-up plumbing.
+add_library(xenonnow_core STATIC
     platform_xsdk.cpp
+    platform_legacy_xsdk.cpp
     audio_xsdk.cpp
     audio_stream_xsdk.cpp
     tls_xsdk.cpp
     http_xsdk.cpp
     http_legacy_xsdk.cpp
-    "${IMGUI_DIR}/backends/imgui_impl_xsdk.cpp")
-target_sources(xenonnow_xsdk_bootstrap PRIVATE
-    "${CMAKE_CURRENT_SOURCE_DIR}/platform_legacy_xsdk.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../src/catalog.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../src/settings.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../src/json.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../src/qr.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../src/sdp.cpp")
-set_source_files_properties(
-    "${CMAKE_CURRENT_SOURCE_DIR}/../src/catalog.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../src/settings.cpp"
-    PROPERTIES COMPILE_DEFINITIONS "XENONNOW_XSDK")
+    "../src/catalog.cpp"
+    "../src/settings.cpp"
+    "../src/json.cpp"
+    "../src/qr.cpp"
+    "../src/sdp.cpp")
+target_compile_definitions(xenonnow_core PRIVATE XENONNOW_XSDK)
+target_link_libraries(xenonnow_core PUBLIC Opus::opus mbedtls mbedx509 mbedcrypto)
+target_compile_options(xenonnow_core PRIVATE -Wall -Wextra -Werror)
 
-target_link_libraries(xenonnow_xsdk_bootstrap PRIVATE imgui Opus::opus mbedtls mbedx509 mbedcrypto)
+# Temporary runtime verification app. This is intentionally not named or
+# packaged as the complete XenonNow streaming client.
+add_executable(xenonnow_xsdk_bootstrap
+    main.cpp
+    "${IMGUI_DIR}/backends/imgui_impl_xsdk.cpp")
+target_link_libraries(xenonnow_xsdk_bootstrap PRIVATE xenonnow_core imgui)
 target_compile_options(xenonnow_xsdk_bootstrap PRIVATE -Wall -Wextra -Werror)
 xsdk_add_xex(xenonnow_xsdk_bootstrap TITLE_ID 0x584E4F57 NAME "XenonNow xsdk bring-up")
