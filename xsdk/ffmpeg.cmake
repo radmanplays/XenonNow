@@ -45,7 +45,8 @@ target_compile_definitions(ffmpeg_avutil PRIVATE
     _XBOX WIN32 NDEBUG HAVE_AV_CONFIG_H XENONNOW_XSDK av_always_inline=inline)
 target_compile_options(ffmpeg_avutil PRIVATE
     -std=gnu89 -fno-strict-aliasing
-    -include "${FFMPEG_ROOT}/config.h")
+    -include "${FFMPEG_ROOT}/config.h"
+    -include "${CMAKE_CURRENT_LIST_DIR}/ffmpeg_xsdk_config.h")
 
 add_library(ffmpeg_avcodec STATIC ${FFMPEG_AVCODEC_SOURCES})
 target_include_directories(ffmpeg_avcodec PUBLIC
@@ -56,5 +57,6 @@ target_compile_definitions(ffmpeg_avcodec PRIVATE
 target_compile_options(ffmpeg_avcodec PRIVATE
     -std=gnu89 -fno-strict-aliasing
     -include "${FFMPEG_ROOT}/libavutil/intmath.h"
-    -include "${FFMPEG_ROOT}/config.h")
+    -include "${FFMPEG_ROOT}/config.h"
+    -include "${CMAKE_CURRENT_LIST_DIR}/ffmpeg_xsdk_config.h")
 target_link_libraries(ffmpeg_avcodec PUBLIC ffmpeg_avutil)
