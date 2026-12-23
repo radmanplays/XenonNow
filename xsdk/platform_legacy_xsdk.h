@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdio>
 #include <cstdint>
 #include <string>
 #include <cerrno>
@@ -71,3 +72,10 @@ bool DeleteFileString(const char* path);
 #define getsockopt XsdkGetSockOpt
 #define select XsdkSelect
 #define ioctlsocket XsdkIoctlSocket
+
+#ifndef _snprintf
+#define _snprintf snprintf
+#endif
+#ifndef _vsnprintf
+#define _vsnprintf vsnprintf
+#endif
