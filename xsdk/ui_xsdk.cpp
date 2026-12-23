@@ -1,4 +1,5 @@
 #include "../src/ui.h"
+#include "../src/settings.h"
 #include "platform_legacy_xsdk.h"
 #include "imgui.h"
 #include "imgui_impl_xsdk.h"
@@ -15,7 +16,11 @@ namespace {
 pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 std::string statusText = "Starting XenonNow";
 std::string codeUrl, userCode, playingTitle;
-std::vector<std::string> providers, gameNames;
+std::vector<std::string> providers, gameNames, linkedStores, serverNames;
+std::string runningApp, syncNote, connectNote, serverProvider;
+Settings editSettings{};
+bool settingsVisible = false, settingsLoaded = false, gameMenuActive = false;
+int requestedAction = MENU_PLAY;
 int selectedProvider = 0, selectedGame = -1;
 std::atomic<bool> providerDone(false), gameDone(false);
 bool codeBack = false, linkCancelled = false;
@@ -46,6 +51,11 @@ void UiFrame() {
     ImGui::Begin("XenonNow - XSDK");
     ImGui::TextWrapped("%s", statusText.c_str());
     if (!playingTitle.empty()) ImGui::Text("Game: %s", playingTitle.c_str());
+    if (!runningApp.empty()) ImGui::TextWrapped("A cloud game is still running; select it to resume.");
+    if (!linkedStores.empty()) { ImGui::TextUnformatted("Linked stores:"); for (const auto& store : linkedStores) { ImGui::SameLine(); ImGui::TextUnformatted(store.c_str()); } }
+    if (!serverNames.empty()) ImGui::Text("Server regions available: %u (%s)", (unsigned)serverNames.size(), serverProvider.c_str());
+    if (!syncNote.empty()) ImGui::TextWrapped("Library sync: %s", syncNote.c_str());
+    if (!connectNote.empty()) ImGui::TextWrapped("Account link: %s", connectNote.c_str());
     if (!codeUrl.empty()) {
         ImGui::Separator();
         ImGui::TextWrapped("Open this address on another device:");
@@ -62,7 +72,28 @@ void UiFrame() {
                 selectedProvider = (int)i;
         if (ImGui::Button("Continue")) providerDone = true;
     }
-    if (!gameNames.empty() && !gameDone) {
+    if (settingsVisible) {
+        if (!settingsLoaded) { editSettings = SettingsLoad(); settingsLoaded = true; }
+        ImGui::Separator(); ImGui::TextUnformatted("Stream settings");
+        const char* resolutions[] = {"960 x 544", "1280 x 720", "1920 x 1080"};
+        int resolution = editSettings.resolution;
+        if (ImGui::Combo("Resolution", &resolution, resolutions, 3)) editSettings.resolution = resolution;
+        const char* deblocking[] = {"Off", "On", "Auto"};
+        int deblock = editSettings.deblocking;
+        if (ImGui::Combo("Deblocking", &deblock, deblocking, 3)) editSettings.deblocking = deblock;
+        int fps = editSettings.fps == 60 ? 1 : 0;
+        const char* frameRates[] = {"30 FPS", "60 FPS"};
+        if (ImGui::Combo("Frame rate", &fps, frameRates, 2)) editSettings.fps = fps ? 60 : 30;
+        int bitrate = editSettings.maxKbps;
+        if (ImGui::SliderInt("Maximum bitrate (kbps)", &bitrate, 1000, 50000)) editSettings.maxKbps = bitrate;
+        int threads = editSettings.decodeThreads;
+        if (ImGui::SliderInt("Decoder threads", &threads, 1, MAX_DECODE_THREAD_CHOICE)) editSettings.decodeThreads = threads;
+        ImGui::Checkbox("Check for updates", &editSettings.checkUpdates);
+        ImGui::Checkbox("Detailed stream log", &editSettings.detailedLog);
+        if (ImGui::Button("Save settings")) { SettingsSave(editSettings); settingsVisible = false; settingsLoaded = false; }
+        ImGui::SameLine(); if (ImGui::Button("Cancel")) { settingsVisible = false; settingsLoaded = false; }
+    }
+    if (!gameNames.empty() && !gameDone && !settingsVisible) {
         ImGui::Separator();
         ImGui::TextUnformatted("Choose a game");
         ImGui::BeginChild("games", ImVec2(0, 330), true);
@@ -70,7 +101,15 @@ void UiFrame() {
             if (ImGui::Selectable(gameNames[i].c_str(), selectedGame == (int)i))
                 selectedGame = (int)i;
         ImGui::EndChild();
-        if (ImGui::Button("Play") && selectedGame >= 0) gameDone = true;
+        if (ImGui::Button("Play") && selectedGame >= 0) { requestedAction = MENU_PLAY; gameDone = true; }
+        ImGui::SameLine(); if (ImGui::Button("Settings")) settingsVisible = true;
+        if (ImGui::Button("Sync library")) { requestedAction = MENU_SYNC; gameDone = true; }
+        ImGui::SameLine(); if (ImGui::Button("Load all games") && !gameDone) { requestedAction = MENU_LOAD_ALL; gameDone = true; }
+        if (ImGui::Button("Sign out")) { requestedAction = MENU_SIGN_OUT; gameDone = true; }
+        ImGui::SameLine(); if (ImGui::Button("Quit")) { requestedAction = MENU_QUIT; gameDone = true; }
+#if GFN_DEVELOPER_OPTIONS
+        if (ImGui::Button("Decoder benchmark")) { requestedAction = MENU_BENCHMARK; gameDone = true; }
+#endif
     }
     ImGui::Separator();
     ImGui::TextUnformatted("B / Back exits when no operation is active.");
@@ -102,27 +141,32 @@ int UiPickProvider(const std::vector<std::string>& p, int selected, int) {
 int UiProviderChoice() { pthread_mutex_lock(&lock); int v = selectedProvider; pthread_mutex_unlock(&lock); return v; }
 bool UiCodeBack() { pthread_mutex_lock(&lock); bool v = codeBack; codeBack = false; pthread_mutex_unlock(&lock); return v; }
 void UiSetPlaying(const char* title) { pthread_mutex_lock(&lock); playingTitle = title ? title : ""; pthread_mutex_unlock(&lock); }
-void UiSetRunning(const std::string&) {}
-void UiSetSyncNote(const std::string&) {}
-void UiSetLinkedStores(const std::vector<std::string>&) {}
-void UiSetServers(const std::string&, const std::vector<std::string>&) {}
-void UiSetConnectNote(const std::string&) {}
+void UiSetRunning(const std::string& appId) { pthread_mutex_lock(&lock); runningApp = appId; pthread_mutex_unlock(&lock); }
+void UiSetSyncNote(const std::string& note) { pthread_mutex_lock(&lock); syncNote = note; pthread_mutex_unlock(&lock); }
+void UiSetLinkedStores(const std::vector<std::string>& stores) { pthread_mutex_lock(&lock); linkedStores = stores; pthread_mutex_unlock(&lock); }
+void UiSetServers(const std::string& provider, const std::vector<std::string>& names) { pthread_mutex_lock(&lock); serverProvider = provider; serverNames = names; pthread_mutex_unlock(&lock); }
+void UiSetConnectNote(const std::string& note) { pthread_mutex_lock(&lock); connectNote = note; pthread_mutex_unlock(&lock); }
 void UiShowLink(const std::string&, const std::string& url, const std::string& line) { pthread_mutex_lock(&lock); codeUrl = url; statusText = line; linkCancelled = false; pthread_mutex_unlock(&lock); }
 bool UiLinkCancelled() { pthread_mutex_lock(&lock); bool v = linkCancelled; pthread_mutex_unlock(&lock); return v; }
 std::string UiStoreName(const std::string& store) { return store; }
 MenuResult UiChooseGame(const std::vector<Game>* library, const std::vector<Game>*, bool) {
-    pthread_mutex_lock(&lock); gameNames.clear(); if (library) for (const Game& g : *library) gameNames.push_back(g.title);
-    selectedGame = -1; gameDone = false; pthread_mutex_unlock(&lock);
-    while (!gameDone && !g_quitRequested) Sleep(20);
-    MenuResult result{}; result.action = g_quitRequested ? MENU_QUIT : MENU_PLAY;
     pthread_mutex_lock(&lock);
-    if (gameDone && selectedGame >= 0 && library && (size_t)selectedGame < library->size()) {
+    gameNames.clear();
+    if (library) for (const Game& g : *library) gameNames.push_back(g.title);
+    selectedGame = -1; requestedAction = MENU_PLAY; gameDone = false; gameMenuActive = true;
+    pthread_mutex_unlock(&lock);
+    while (!gameDone && !g_quitRequested) Sleep(20);
+    MenuResult result{};
+    result.action = g_quitRequested ? MENU_QUIT : static_cast<MenuAction>(requestedAction);
+    pthread_mutex_lock(&lock);
+    if (result.action == MENU_PLAY && selectedGame >= 0 && library && (size_t)selectedGame < library->size()) {
         result.appId = (*library)[selectedGame].appId; result.title = (*library)[selectedGame].title;
-    } else result.action = MENU_QUIT;
-    gameNames.clear(); gameDone = false; pthread_mutex_unlock(&lock);
+    } else if (result.action == MENU_PLAY) result.action = MENU_QUIT;
+    gameNames.clear(); gameDone = false; gameMenuActive = false;
+    pthread_mutex_unlock(&lock);
     return result;
 }
-bool UiMenuActive() { return false; }
+bool UiMenuActive() { pthread_mutex_lock(&lock); bool active = gameMenuActive; pthread_mutex_unlock(&lock); return active; }
 void UiInput(const XINPUT_GAMEPAD& pad) {
     INPUT_GAMEPAD gamepad{};
     gamepad.buttons = pad.wButtons; gamepad.left_trigger = pad.bLeftTrigger; gamepad.right_trigger = pad.bRightTrigger;
