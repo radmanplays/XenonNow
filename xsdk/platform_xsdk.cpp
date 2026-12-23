@@ -25,6 +25,15 @@ uint64_t MonotonicMilliseconds()
            static_cast<uint64_t>(ts.tv_nsec) / 1000000ULL;
 }
 
+uint64_t MonotonicMicroseconds()
+{
+    timespec ts{};
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0)
+        return 0;
+    return static_cast<uint64_t>(ts.tv_sec) * 1000000ULL +
+           static_cast<uint64_t>(ts.tv_nsec) / 1000ULL;
+}
+
 uint64_t UnixSeconds()
 {
     timespec ts{};
