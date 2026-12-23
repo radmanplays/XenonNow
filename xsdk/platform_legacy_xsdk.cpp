@@ -101,7 +101,7 @@ HANDLE CreateThread(void*, size_t stackSize, LPTHREAD_START_ROUTINE start,
 
     pthread_attr_t attributes;
     pthread_attr_init(&attributes);
-    if (stackSize >= static_cast<size_t>(PTHREAD_STACK_MIN))
+    if (stackSize >= 16384U)
         pthread_attr_setstacksize(&attributes, stackSize);
     const int result = pthread_create(&handle->native, &attributes, XsdkThreadMain, handle);
     pthread_attr_destroy(&attributes);
@@ -109,11 +109,17 @@ HANDLE CreateThread(void*, size_t stackSize, LPTHREAD_START_ROUTINE start,
         DestroyThreadHandle(handle);
         return nullptr;
     }
-    return handle;
+    return static_cast<HANDLE>(reinterpret_cast<uintptr_t>(handle));
 }
 
-DWORD ResumeThread(HANDLE handle)
+static XsdkThreadHandle* XsdkThreadFromHandle(HANDLE value)
 {
+    return reinterpret_cast<XsdkThreadHandle*>(static_cast<uintptr_t>(value));
+}
+
+DWORD ResumeThread(HANDLE value)
+{
+    XsdkThreadHandle* handle = XsdkThreadFromHandle(value);
     if (!handle)
         return static_cast<DWORD>(-1);
     pthread_mutex_lock(&handle->mutex);
@@ -124,8 +130,9 @@ DWORD ResumeThread(HANDLE handle)
     return wasSuspended ? 1U : 0U;
 }
 
-DWORD WaitForSingleObject(HANDLE handle, DWORD milliseconds)
+DWORD WaitForSingleObject(HANDLE value, DWORD milliseconds)
 {
+    XsdkThreadHandle* handle = XsdkThreadFromHandle(value);
     if (!handle)
         return WAIT_TIMEOUT;
     pthread_mutex_lock(&handle->mutex);
@@ -146,8 +153,9 @@ DWORD WaitForSingleObject(HANDLE handle, DWORD milliseconds)
     return result == ETIMEDOUT ? WAIT_TIMEOUT : WAIT_TIMEOUT;
 }
 
-BOOL CloseHandle(HANDLE handle)
+BOOL CloseHandle(HANDLE value)
 {
+    XsdkThreadHandle* handle = XsdkThreadFromHandle(value);
     if (!handle)
         return FALSE;
     pthread_mutex_lock(&handle->mutex);
