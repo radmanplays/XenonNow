@@ -15,6 +15,7 @@ target_compile_definitions(imgui PUBLIC IMGUI_DISABLE_DEFAULT_SHELL_FUNCTIONS)
 add_executable(xenonnow_xsdk_bootstrap
     main.cpp
     platform_xsdk.cpp
+    audio_xsdk.cpp
     "${IMGUI_DIR}/backends/imgui_impl_xsdk.cpp")
 target_link_libraries(xenonnow_xsdk_bootstrap PRIVATE imgui)
 target_compile_options(xenonnow_xsdk_bootstrap PRIVATE -Wall -Wextra -Werror)
