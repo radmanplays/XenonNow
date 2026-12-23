@@ -133,7 +133,8 @@ DNS endpoint resolution, datagram send, and poll-based receive with a
 caller-supplied wait limit. IPv6 is intentionally not advertised because the
 current XSDK socket headers do not expose the IPv6 address-family definitions. These primitives are suitable foundations for ICE,
 DTLS and RTP. The legacy WebRTC implementation still needs to be adapted to
-this interface, and its TLS/SRTP dependencies still need XSDK-compatible builds.
+this interface. The adapter is IPv4-only until the SDK socket layer exposes
+IPv6 definitions.
 
 ## Verified-TLS client foundation
 
@@ -145,3 +146,17 @@ static crypto, X.509 and TLS libraries alongside Opus. This is a reusable
 secure-transport foundation; the existing GeForce NOW HTTPS and WebRTC DTLS
 flows have not yet been migrated to it, and callers must provide the intended
 CA bundle.
+
+
+## HTTPS request transport foundation
+
+Added `xsdk/http_xsdk.*` to the XSDK target. It builds an HTTPS/1.1 request
+over the verified TLS client, supports caller-provided headers and request
+bodies, limits response memory, parses status and Location headers, and
+decodes chunked responses or validates Content-Length. The CA bundle is
+provided by the caller so trust roots remain an explicit application policy.
+This is not yet a replacement for `src/http.cpp`: proxy support, redirects,
+legacy API call integration, cancellation and the full NVIDIA login/session
+flow remain to be ported. The HTTPS source is currently awaiting a clean
+cross-build after its first compile exposed a missing fixed-width integer
+include.
