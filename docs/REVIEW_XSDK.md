@@ -82,3 +82,10 @@ This is not yet a full application integration: the current bootstrap `main.cpp`
 The XSDK target now compiles the existing catalog implementation together with its JSON parser, QR encoder and WebRTC SDP parser. The catalog source uses a narrow conditional platform header on XSDK; the XDK build still includes the original platform header. Logging and sleep are supplied by `platform_legacy_xsdk.cpp`, while HTTP calls resolve through the new legacy HTTP bridge.
 
 This is compile-level integration only: the bootstrap entry point does not yet invoke catalog/auth/session flows, and no UI currently exposes them. The original source modules have not yet been exhaustively audited for parser correctness, provider API compatibility or runtime behavior on console. Host-side unit test source for JSON, QR and SDP has been added under `tests/portable_tests.cpp`; it is not CI-validated until the host test step is wired into the workflow and passes.
+
+
+### Settings and legacy file compatibility
+
+The original `src/settings.cpp` is now compiled in the XSDK target. Its settings names, defaults, validation and save format are preserved. The XSDK legacy-platform shim provides monotonic milliseconds, wall-clock seconds, OS-backed random bytes, logging, sleep, and relative file read/write/delete operations. Xbox `game:\\` paths are mapped into the title's current working directory; paths containing a parent-directory component are rejected.
+
+This path mapping still needs validation on real XSDK storage and RGH/JTAG hardware. Random-source failure is logged and currently requires a fail-closed follow-up so cryptographic callers cannot proceed with an all-zero buffer. API proxy support remains unavailable and fails closed through `HttpSetProxy`.
