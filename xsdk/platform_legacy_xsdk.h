@@ -3,11 +3,11 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstdint>
+#include <cstring>
 #include <string>
 #include <cerrno>
 #include <fcntl.h>
 #include <netinet/in.h>
-#include <sys/select.h>
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <unistd.h>
@@ -16,6 +16,17 @@ typedef int SOCKET;
 typedef uint32_t DWORD;
 typedef int32_t LONG;
 typedef int BOOL;
+
+#ifndef FD_SETSIZE
+#define FD_SETSIZE 64
+typedef struct {
+    uint32_t bits[(FD_SETSIZE + 31) / 32];
+} fd_set;
+#define FD_ZERO(setPtr) std::memset((setPtr), 0, sizeof(*(setPtr)))
+#define FD_SET(fd, setPtr) ((setPtr)->bits[(unsigned)(fd) / 32] |= (1U << ((unsigned)(fd) % 32)))
+#define FD_CLR(fd, setPtr) ((setPtr)->bits[(unsigned)(fd) / 32] &= ~(1U << ((unsigned)(fd) % 32)))
+#define FD_ISSET(fd, setPtr) (((setPtr)->bits[(unsigned)(fd) / 32] & (1U << ((unsigned)(fd) % 32))) != 0)
+#endif
 typedef struct in_addr IN_ADDR;
 
 #ifndef INVALID_SOCKET
