@@ -163,6 +163,11 @@ struct Media {
 
 namespace {
 
+unsigned int AddressByte(const IN_ADDR& address, unsigned int index) {
+	const unsigned char* bytes = (const unsigned char*)&address.s_addr;
+	return bytes[index & 3];
+}
+
 void Put16(unsigned char* p, unsigned int v) {
 	p[0] = (unsigned char)(v >> 8);
 	p[1] = (unsigned char)v;
@@ -371,8 +376,8 @@ bool SetupSocks5Udp(Media* m, const Proxy& proxy, IN_ADDR& proxyAddress, IN_ADDR
 	}
 	m->proxyEnabled = true;
 	Log("Stream SOCKS5 UDP relay at %u.%u.%u.%u:%u",
-		m->relay.sin_addr.S_un.S_un_b.s_b1, m->relay.sin_addr.S_un.S_un_b.s_b2,
-		m->relay.sin_addr.S_un.S_un_b.s_b3, m->relay.sin_addr.S_un.S_un_b.s_b4, ntohs(m->relay.sin_port));
+		AddressByte(m->relay.sin_addr, 0), AddressByte(m->relay.sin_addr, 1),
+		AddressByte(m->relay.sin_addr, 2), AddressByte(m->relay.sin_addr, 3), ntohs(m->relay.sin_port));
 	return true;
 }
 
@@ -498,10 +503,7 @@ void HandleStun(Media* m, const unsigned char* p, size_t length, const sockaddr_
 			if (attr == 0x0020 && attrLength >= 8 && value[1] == 1) {
 				mappedPort = Get16(value + 2) ^ (STUN_MAGIC >> 16);
 				uint32_t ip = Get32(value + 4) ^ STUN_MAGIC;
-				mapped.S_un.S_un_b.s_b1 = (unsigned char)(ip >> 24);
-				mapped.S_un.S_un_b.s_b2 = (unsigned char)(ip >> 16);
-				mapped.S_un.S_un_b.s_b3 = (unsigned char)(ip >> 8);
-				mapped.S_un.S_un_b.s_b4 = (unsigned char)ip;
+				mapped.s_addr = htonl(ip);
 			} else if (attr == 0x0009 && attrLength >= 4) {
 				code = (value[2] & 7) * 100 + value[3];
 			}
@@ -520,7 +522,8 @@ void HandleStun(Media* m, const unsigned char* p, size_t length, const sockaddr_
 			// answer to an earlier one can arrive after the target moved on
 			m->target = from;
 			Log("ICE connected after %u checks, %u ms, the server sees us at %u.%u.%u.%u:%u", m->checksSent, Ms() - m->iceStart,
-				mapped.S_un.S_un_b.s_b1, mapped.S_un.S_un_b.s_b2, mapped.S_un.S_un_b.s_b3, mapped.S_un.S_un_b.s_b4, mappedPort);
+				AddressByte(mapped, 0), AddressByte(mapped, 1), AddressByte(mapped, 2),
+				AddressByte(mapped, 3), mappedPort);
 		}
 	} else if (type == 0x0001) {
 		// A check from the server, answer it so either side's checks work
