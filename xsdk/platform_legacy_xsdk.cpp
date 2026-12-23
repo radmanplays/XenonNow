@@ -4,6 +4,7 @@
 #include "xsdk/log.h"
 
 #include <cstdarg>
+#include <cstdlib>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -68,9 +69,8 @@ void RandomBytes(void* buffer, size_t length)
     if (!buffer && length)
         return;
     if (!XenonNowXsdk::FillRandom(buffer, length)) {
-        if (length)
-            std::memset(buffer, 0, length);
-        Log("XSDK random source unavailable");
+        xsdk_log_write("FATAL: XSDK operating-system random source unavailable");
+        std::abort();
     }
 }
 
