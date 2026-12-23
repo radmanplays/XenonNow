@@ -42,7 +42,7 @@ add_library(ffmpeg_avutil STATIC ${FFMPEG_AVUTIL_SOURCES})
 target_include_directories(ffmpeg_avutil PUBLIC
     "${FFMPEG_ROOT}")
 target_compile_definitions(ffmpeg_avutil PRIVATE
-    _XBOX WIN32 NDEBUG HAVE_AV_CONFIG_H XENONNOW_XSDK)
+    _XBOX WIN32 NDEBUG HAVE_AV_CONFIG_H XENONNOW_XSDK av_always_inline=inline)
 target_compile_options(ffmpeg_avutil PRIVATE
     -std=gnu89 -fno-strict-aliasing
     -include "${FFMPEG_ROOT}/config.h")
@@ -52,7 +52,7 @@ target_include_directories(ffmpeg_avcodec PUBLIC
     "${FFMPEG_ROOT}"
     "${FFMPEG_VCPROJ}/external/zlib")
 target_compile_definitions(ffmpeg_avcodec PRIVATE
-    _XBOX WIN32 NDEBUG HAVE_AV_CONFIG_H XENONNOW_XSDK)
+    _XBOX WIN32 NDEBUG HAVE_AV_CONFIG_H XENONNOW_XSDK av_always_inline=inline)
 target_compile_options(ffmpeg_avcodec PRIVATE
     -std=gnu89 -fno-strict-aliasing
     -include "${FFMPEG_ROOT}/libavutil/intmath.h"
