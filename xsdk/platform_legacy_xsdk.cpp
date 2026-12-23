@@ -1,14 +1,76 @@
 #include "platform_legacy_xsdk.h"
 
-#include "platform_xsdk.h"
-#include "xsdk/log.h"
+#undef closesocket
+#undef WSAGetLastError
+#undef WSAETIMEDOUT
+#undef setsockopt
+#undef getsockopt
+#undef select
+#undef ioctlsocket
 
-#include <cstdarg>
 #include <cstdlib>
-#include <cstdio>
-#include <cstring>
-#include <string>
-#include <unistd.h>
+#include <sys/ioctl.h>
+#include <sys/socket.h>
+#include <sys/select.h>
+#include <sys/time.h>
+#include <fcntl.h>
+
+
+int XsdkSetSockOpt(int socketFd, int level, int option,
+                   const char* value, socklen_t valueLength)
+{
+    if (!value)
+        return ::setsockopt(socketFd, level, option, value, valueLength);
+    if ((option == SO_RCVTIMEO || option == SO_SNDTIMEO) &&
+        valueLength == sizeof(uint32_t)) {
+        uint32_t milliseconds = 0;
+        std::memcpy(&milliseconds, value, sizeof(milliseconds));
+        timeval timeout{};
+        timeout.tv_sec = milliseconds / 1000;
+        timeout.tv_usec = static_cast<suseconds_t>(milliseconds % 1000) * 1000;
+        return ::setsockopt(socketFd, level, option, &timeout, sizeof(timeout));
+    }
+    return ::setsockopt(socketFd, level, option, value, valueLength);
+}
+
+int XsdkGetSockOpt(int socketFd, int level, int option,
+                   char* value, int* valueLength)
+{
+    if (!valueLength)
+        return -1;
+    socklen_t nativeLength = static_cast<socklen_t>(*valueLength);
+    const int result = ::getsockopt(socketFd, level, option, value, &nativeLength);
+    *valueLength = static_cast<int>(nativeLength);
+    return result;
+}
+
+int XsdkSelect(int, fd_set* readSet, fd_set* writeSet,
+               fd_set* errorSet, timeval* timeout)
+{
+    int maxFd = -1;
+    for (int fd = 0; fd < FD_SETSIZE; ++fd) {
+        if ((readSet && FD_ISSET(fd, readSet)) ||
+            (writeSet && FD_ISSET(fd, writeSet)) ||
+            (errorSet && FD_ISSET(fd, errorSet)))
+            maxFd = fd;
+    }
+    return ::select(maxFd + 1, readSet, writeSet, errorSet, timeout);
+}
+
+int XsdkIoctlSocket(int socketFd, long command, unsigned long* value)
+{
+    if (command == FIONBIO) {
+        if (!value)
+            return -1;
+        const int flags = fcntl(socketFd, F_GETFL, 0);
+        if (flags < 0)
+            return -1;
+        const int updated = *value ? (flags | O_NONBLOCK) : (flags & ~O_NONBLOCK);
+        return fcntl(socketFd, F_SETFL, updated);
+    }
+    return ioctl(socketFd, command, value);
+}
+
 
 namespace {
 bool NormalizeLegacyPath(const char* path, std::string& normalized)
