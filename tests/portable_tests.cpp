@@ -1,6 +1,7 @@
 #include "json.h"
 #include "qr.h"
 #include "sdp.h"
+#include "../src/ws_protocol.h"
 
 #include <cassert>
 #include <string>
@@ -34,6 +35,52 @@ void TestJson()
     Json* surrogatePair = JsonParse("{\"value\":\"\\uD83D\\uDE00\"}");
     assert(surrogatePair != nullptr);
     JsonFree(surrogatePair);
+}
+
+
+void TestWebSocketUpgrade()
+{
+    const std::string valid =
+        "HTTP/1.1 101 Switching Protocols\r\n"
+        "Upgrade: websocket\r\n"
+        "Connection: keep-alive, Upgrade\r\n"
+        "Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n"
+        "Sec-WebSocket-Protocol: x-nv-sessionid.demo-123\r\n";
+    std::string error;
+    assert(WsValidateUpgradeResponse(valid,
+        "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=", "x-nv-sessionid.demo-123", error));
+    assert(!WsValidateUpgradeResponse(valid,
+        "incorrect-accept", "x-nv-sessionid.demo-123", error));
+    assert(!WsValidateUpgradeResponse(valid,
+        "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=", "different-protocol", error));
+
+    const std::string duplicate =
+        "HTTP/1.1 101 Switching Protocols\r\n"
+        "Upgrade: websocket\r\n"
+        "Connection: Upgrade\r\n"
+        "Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n"
+        "Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n"
+        "Sec-WebSocket-Protocol: x-nv-sessionid.demo-123\r\n";
+    assert(!WsValidateUpgradeResponse(duplicate,
+        "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=", "x-nv-sessionid.demo-123", error));
+
+    const std::string refused =
+        "HTTP/1.1 200 OK\r\n"
+        "Upgrade: websocket\r\n"
+        "Connection: Upgrade\r\n"
+        "Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n"
+        "Sec-WebSocket-Protocol: x-nv-sessionid.demo-123\r\n";
+    assert(!WsValidateUpgradeResponse(refused,
+        "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=", "x-nv-sessionid.demo-123", error));
+
+    const std::string control =
+        "HTTP/1.1 101 Switching Protocols\r\n"
+        "Upgrade: websocket\r\n"
+        "Connection: Upgrade\r\n"
+        "Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\x01\r\n"
+        "Sec-WebSocket-Protocol: x-nv-sessionid.demo-123\r\n";
+    assert(!WsValidateUpgradeResponse(control,
+        "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=", "x-nv-sessionid.demo-123", error));
 }
 
 void TestQr()
@@ -98,6 +145,7 @@ void TestSdp()
 int main()
 {
     TestJson();
+    TestWebSocketUpgrade();
     TestQr();
     TestSdp();
     return 0;
