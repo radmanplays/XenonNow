@@ -24,18 +24,18 @@ function(xsdk_ffmpeg_project_sources project_file project_dir output_var)
     set(${output_var} "${result}" PARENT_SCOPE)
 endfunction()
 
-# The upstream VS project sources contain trailing commas on a handful of
-# preprocessor conditionals. MSVC accepted these; GCC does not. Normalize only
-# those malformed directives in the generated dependency checkout.
-set(FFMPEG_CPU_SOURCE "${FFMPEG_ROOT}/libavutil/cpu.c")
-file(READ "${FFMPEG_CPU_SOURCE}" FFMPEG_CPU_TEXT)
-foreach(arch PPC X86 ARM MIPS)
-    string(REPLACE "#if   ARCH_${arch}," "#if ARCH_${arch}" FFMPEG_CPU_TEXT "${FFMPEG_CPU_TEXT}")
-    string(REPLACE "#elif ARCH_${arch}," "#elif ARCH_${arch}" FFMPEG_CPU_TEXT "${FFMPEG_CPU_TEXT}")
+# The upstream VS project sources contain trailing commas on preprocessor
+# directives in multiple headers and C files. MSVC accepted these; GCC does not.
+# Normalize the generated dependency checkout before compiling any FFmpeg target.
+file(GLOB_RECURSE FFMPEG_SOURCE_FILES
+    "${FFMPEG_ROOT}/*.c"
+    "${FFMPEG_ROOT}/*.h")
+foreach(source_file IN LISTS FFMPEG_SOURCE_FILES)
+    file(READ "${source_file}" source_text)
+    string(REGEX REPLACE "(#[ \\t]*(if|ifdef|ifndef|elif|else|endif)[^\\n]*),+"
+                         "\\1" source_text "${source_text}")
+    file(WRITE "${source_file}" "${source_text}")
 endforeach()
-string(REPLACE "#endif," "#endif" FFMPEG_CPU_TEXT "${FFMPEG_CPU_TEXT}")
-file(WRITE "${FFMPEG_CPU_SOURCE}" "${FFMPEG_CPU_TEXT}")
-
 set(FFMPEG_VCPROJ "${FFMPEG_ROOT}/vcproj")
 xsdk_ffmpeg_project_sources(
     "${FFMPEG_VCPROJ}/libavutil/libavutil.vcxproj"
