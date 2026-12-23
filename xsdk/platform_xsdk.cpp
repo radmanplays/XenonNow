@@ -106,7 +106,7 @@ int ConnectTcp(const char* host, uint16_t port, int timeoutMs)
     char service[6];
     std::snprintf(service, sizeof(service), "%u", static_cast<unsigned>(port));
     addrinfo hints{};
-    hints.ai_family = AF_UNSPEC;
+    hints.ai_family = AF_INET;
     hints.ai_socktype = SOCK_STREAM;
     addrinfo* addresses = nullptr;
     if (getaddrinfo(host, service, &hints, &addresses) != 0)
@@ -182,13 +182,6 @@ bool BindUdpSocket(int socketFd, uint16_t port)
         address.sin_port = htons(port);
         return bind(socketFd, reinterpret_cast<sockaddr*>(&address), sizeof(address)) == 0;
     }
-    if (current.ss_family == AF_INET6) {
-        sockaddr_in6 address{};
-        address.sin6_family = AF_INET6;
-        address.sin6_addr = in6addr_any;
-        address.sin6_port = htons(port);
-        return bind(socketFd, reinterpret_cast<sockaddr*>(&address), sizeof(address)) == 0;
-    }
     return false;
 }
 
@@ -199,7 +192,7 @@ bool ResolveUdpEndpoint(const char* host, uint16_t port, UdpEndpoint& endpoint)
     char service[6];
     std::snprintf(service, sizeof(service), "%u", static_cast<unsigned>(port));
     addrinfo hints{};
-    hints.ai_family = AF_UNSPEC;
+    hints.ai_family = AF_INET;
     hints.ai_socktype = SOCK_DGRAM;
     addrinfo* result = nullptr;
     if (getaddrinfo(host, service, &hints, &result) != 0 || !result)
