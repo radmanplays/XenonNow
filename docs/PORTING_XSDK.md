@@ -100,3 +100,13 @@ copies XAM's packet number, button mask, triggers and four analog axes into a
 platform-neutral state structure. The bootstrap converts that structure to
 the XSDK gamepad type expected by the ImGui backend. This validates the
 controller seam independently of the legacy XInput code.
+
+## Native audio output seam
+
+Added `xsdk/audio_xsdk.*` to open and close the XSDK audio render driver and
+submit interleaved signed 16-bit stereo PCM. The adapter converts 48 kHz input
+into XSDK's 256-sample, six-channel planar float frames, placing stereo in the
+front-left/front-right channels and explicitly silencing center, LFE and rear
+channels. Partial final frames are zero-padded. This is an output-format
+adapter only: the existing Opus packet queue, decoder thread, jitter/FEC logic
+and audio statistics have not yet been ported or linked.
