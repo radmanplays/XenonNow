@@ -87,23 +87,14 @@ bool FillRandom(void* destination, size_t size)
 {
     if (!destination && size)
         return false;
-    int fd = open("/dev/urandom", O_RDONLY);
-    if (fd < 0)
-        return false;
     unsigned char* cursor = static_cast<unsigned char*>(destination);
-    size_t remaining = size;
-    while (remaining) {
-        const ssize_t count = read(fd, cursor, remaining);
-        if (count < 0 && errno == EINTR)
-            continue;
-        if (count <= 0) {
-            close(fd);
+    while (size) {
+        const size_t count = size > 256 ? 256 : size;
+        if (getentropy(cursor, count) != 0)
             return false;
-        }
         cursor += count;
-        remaining -= static_cast<size_t>(count);
+        size -= count;
     }
-    close(fd);
     return true;
 }
 
