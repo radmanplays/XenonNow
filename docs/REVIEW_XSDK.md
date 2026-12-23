@@ -68,3 +68,10 @@ Do not call the port complete or distribute the bring-up XEX as the full client 
 5. The user has tested the full XEX on RGH/JTAG hardware using a documented checklist.
 
 Hardware-only validation cannot be substituted by a successful cross-build.
+
+
+### Legacy HTTP API bridge (incremental)
+
+A compatibility implementation for the legacy `src/http.h` surface now exists in `xsdk/http_legacy_xsdk.cpp` and is included in the XSDK bring-up compilation. It converts the six pinned DER roots already maintained in `src/ca_roots.h` into a PEM bundle, keeps the legacy request/response/progress callback shape, and delegates direct HTTPS requests to the hardened XSDK transport. The URL split and URL-encoding helpers are also exposed with the legacy names.
+
+This is not yet a full application integration: the current bootstrap `main.cpp` does not call the legacy API bridge, and the original `src/http.cpp` is still not part of the XSDK target. API proxy transport remains deliberately fail-closed: a configured non-empty proxy returns an error and does not fall back to a direct connection. The bridge also still needs request/response integration tests and a follow-up review of lock ownership and initialization-failure handling.
