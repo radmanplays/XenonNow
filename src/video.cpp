@@ -15,10 +15,11 @@ extern AVCodec ff_h264_decoder;
 // The Xbox port of pthreads-win32 has to be initialised once before FFmpeg starts its threads (its README.Xbox)
 int ptw32_processInitialize(void);
 
-// pthreads only needs these debug monitor calls for asynchronous cancellation, which FFmpeg never uses. Stubs keep
-// XenonNow from importing xbdm, so it runs on consoles without it.
+// The XDK pthreads-win32 build needed debug monitor stubs; XSDK uses native POSIX pthreads instead.
+#if !defined(XENONNOW_XSDK)
 HRESULT DmGetThreadContext(DWORD, PVOID) { return E_FAIL; }
 HRESULT DmSetThreadContext(DWORD, PVOID) { return E_FAIL; }
+#endif
 }
 
 // tools/xbmc360-pthreads-affinity.patch: which hardware thread the next pthread goes to
