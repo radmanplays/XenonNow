@@ -4,6 +4,8 @@
 #if defined(XENONNOW_XSDK)
 #include "net_xsdk.h"
 #include "../xsdk/platform_legacy_xsdk.h"
+#include "../xsdk/platform_xsdk.h"
+#include <strings.h>
 #else
 #include "net.h"
 #endif
@@ -190,7 +192,7 @@ uint32_t Get32(const unsigned char* p) {
 
 std::string FingerprintOf(const unsigned char* der, size_t length) {
 	unsigned char hash[32];
-	mbedtls_sha256_ret(der, length, hash, 0);
+	mbedtls_sha256(der, length, hash, 0);
 	static const char digits[] = "0123456789ABCDEF";
 	std::string text;
 	for (int i = 0; i < 32; i++) {
@@ -269,7 +271,7 @@ bool SetupSocks5Udp(Media* m, const Proxy& proxy, IN_ADDR& proxyAddress, IN_ADDR
 	BOOL keepAlive = TRUE;
 	setsockopt(m->controlSocket, SOL_SOCKET, SO_KEEPALIVE, (const char*)&keepAlive, sizeof(keepAlive));
 	sockaddr_in local;
-	int localLength = sizeof(local);
+	socklen_t localLength = sizeof(local);
 	if (getsockname(m->controlSocket, (sockaddr*)&local, &localLength) == SOCKET_ERROR) {
 		error = "couldn't read the local SOCKS5 connection address";
 		return false;
@@ -578,15 +580,17 @@ int DtlsReceive(void* context, unsigned char* buffer, size_t length) {
 	return (int)n;
 }
 
-int ExportKeys(void* context, const unsigned char* master, const unsigned char*, size_t, size_t, size_t,
-	const unsigned char clientRandom[32], const unsigned char serverRandom[32], mbedtls_tls_prf_types prfType) {
+void ExportKeys(void* context, mbedtls_ssl_key_export_type type, const unsigned char* secret,
+	size_t secretLength, const unsigned char clientRandom[32], const unsigned char serverRandom[32],
+	mbedtls_tls_prf_types prfType) {
 	Media* m = (Media*)context;
-	memcpy(m->master, master, 48);
-	memcpy(m->clientRandom, clientRandom, 32);
-	memcpy(m->serverRandom, serverRandom, 32);
+	if (type != MBEDTLS_SSL_KEY_EXPORT_TLS12_MASTER_SECRET || secretLength != sizeof(m->master))
+		return;
+	memcpy(m->master, secret, sizeof(m->master));
+	memcpy(m->clientRandom, clientRandom, sizeof(m->clientRandom));
+	memcpy(m->serverRandom, serverRandom, sizeof(m->serverRandom));
 	m->prfType = prfType;
 	m->keysExported = true;
-	return 0;
 }
 
 // The SRTP key derivation function, AES-CM PRF with key derivation rate 0 (RFC 3711 4.3)
@@ -885,13 +889,7 @@ void SendFeedback(Media* m, bool pli) {
 
 // Microseconds from the CPU's time base, for arrival times
 uint64_t NowUs() {
-	static LARGE_INTEGER frequency;
-	if (!frequency.QuadPart)
-		QueryPerformanceFrequency(&frequency);
-	LARGE_INTEGER now;
-	QueryPerformanceCounter(&now);
-	return (uint64_t)(now.QuadPart / frequency.QuadPart) * 1000000 +
-		(uint64_t)(now.QuadPart % frequency.QuadPart) * 1000000 / frequency.QuadPart;
+	return XenonNowXsdk::MonotonicMicroseconds();
 }
 
 // The transport-wide sequence number from a one-byte header extension block (RFC 8285), -1 without one
@@ -1356,7 +1354,6 @@ Media* MediaCreate(const std::string& streamProxy, std::string& error) {
 	static const mbedtls_ssl_srtp_profile profiles[] = { MBEDTLS_TLS_SRTP_AES128_CM_HMAC_SHA1_80,
 		MBEDTLS_TLS_SRTP_AES128_CM_HMAC_SHA1_32, MBEDTLS_TLS_SRTP_UNSET };
 	mbedtls_ssl_conf_dtls_srtp_protection_profiles(conf, profiles);
-	mbedtls_ssl_conf_export_keys_ext_cb(conf, ExportKeys, m);
 	mbedtls_ssl_conf_handshake_timeout(conf, 500, 8000);
 	result = mbedtls_ssl_setup(&m->ssl, conf);
 	if (result) {
@@ -1364,6 +1361,7 @@ Media* MediaCreate(const std::string& streamProxy, std::string& error) {
 		MediaDestroy(m);
 		return nullptr;
 	}
+	mbedtls_ssl_set_export_keys_cb(&m->ssl, ExportKeys, m);
 	mbedtls_ssl_set_bio(&m->ssl, m, DtlsSend, DtlsReceive, nullptr);
 	mbedtls_ssl_set_timer_cb(&m->ssl, &m->timer, TimerSet, TimerGet);
 	mbedtls_ssl_set_mtu(&m->ssl, 1200);
@@ -1534,7 +1532,7 @@ bool MediaPoll(Media* m, unsigned int timeoutMs) {
 			unsigned int batch = 0;
 			while (FD_ISSET(m->socket, &readable)) {
 				sockaddr_in from;
-				int fromLength = sizeof(from);
+				socklen_t fromLength = sizeof(from);
 				int received = recvfrom(m->socket, (char*)buffer, sizeof(buffer), 0, (sockaddr*)&from, &fromLength);
 				if (received <= 0)
 					break;
