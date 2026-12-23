@@ -9,6 +9,7 @@
 #include <mbedtls/entropy.h>
 #include <mbedtls/error.h>
 #include <arpa/inet.h>
+#include <ifaddrs.h>
 #include <netdb.h>
 #include <cstdlib>
 #include <cctype>
@@ -108,6 +109,28 @@ bool HasUnsafeProxyCharacter(const std::string& value)
 bool NetInit()
 {
     return true;
+}
+
+struct in_addr NetLocalAddress()
+{
+    struct in_addr address{};
+    address.s_addr = htonl(INADDR_ANY);
+    struct ifaddrs* interfaces = nullptr;
+    if (getifaddrs(&interfaces) != 0 || !interfaces)
+        return address;
+
+    for (struct ifaddrs* current = interfaces; current; current = current->ifa_next) {
+        if (!current->ifa_addr || current->ifa_addr->sa_family != AF_INET)
+            continue;
+        const struct in_addr candidate =
+            reinterpret_cast<const struct sockaddr_in*>(current->ifa_addr)->sin_addr;
+        if (candidate.s_addr != htonl(INADDR_ANY)) {
+            address = candidate;
+            break;
+        }
+    }
+    freeifaddrs(interfaces);
+    return address;
 }
 
 int OpenSocket(int socketType, int protocol)
