@@ -2,6 +2,7 @@
 #include "qr.h"
 #include "sdp.h"
 #include "../src/ws_protocol.h"
+#include "../xsdk/http_protocol.h"
 
 #include <cassert>
 #include <string>
@@ -83,6 +84,48 @@ void TestWebSocketUpgrade()
         "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=", "x-nv-sessionid.demo-123", error));
 }
 
+void TestHttpResponses()
+{
+    using XenonNowXsdk::HttpResponse;
+    using XenonNowXsdk::ParseHttpResponse;
+    HttpResponse response{};
+    std::string error;
+    const std::string fixed =
+        "HTTP/1.1 200 OK\\r\\nContent-Length: 5\\r\\nLocation: /next\\r\\n\\r\\nhello";
+    assert(ParseHttpResponse("GET", fixed, response, error));
+    assert(response.status == 200 && response.body == "hello");
+    assert(response.location == "/next");
+
+    const std::string chunked =
+        "HTTP/1.1 200 OK\\r\\nTransfer-Encoding: chunked\\r\\n\\r\\n"
+        "4;name=value\\r\\ntest\\r\\n0\\r\\nX-Trace: ok\\r\\n\\r\\n";
+    assert(ParseHttpResponse("GET", chunked, response, error));
+    assert(response.body == "test");
+
+    const std::string head =
+        "HTTP/1.1 200 OK\\r\\nContent-Length: 100\\r\\n\\r\\n";
+    assert(ParseHttpResponse("HEAD", head, response, error));
+    assert(response.body.empty());
+
+    assert(!ParseHttpResponse("GET",
+        "HTTP/1.1 200 OK\\r\\nContent-Length: 5\\r\\nContent-Length: 5\\r\\n\\r\\nhello",
+        response, error));
+    assert(!ParseHttpResponse("GET",
+        "HTTP/1.1 200 OK\\r\\nContent-Length: 5\\r\\nTransfer-Encoding: chunked\\r\\n\\r\\n"
+        "0\\r\\n\\r\\n", response, error));
+    assert(!ParseHttpResponse("GET",
+        "HTTP/1.1 200 OK\\r\\nContent-Length: 6\\r\\n\\r\\nhello",
+        response, error));
+    assert(!ParseHttpResponse("GET",
+        "HTTP/1.1 100 Continue\\r\\n\\r\\n", response, error));
+    assert(!ParseHttpResponse("GET",
+        "HTTP/1.1 200 OK\\r\\nTransfer-Encoding: gzip\\r\\n\\r\\nbody",
+        response, error));
+    assert(!ParseHttpResponse("GET",
+        "HTTP/1.1 200 OK\\r\\nTransfer-Encoding: chunked\\r\\n\\r\\n"
+        "5\\r\\nshort\\r\\n0\\r\\n\\r\\n", response, error));
+}
+
 void TestQr()
 {
     std::vector<bool> modules;
@@ -146,6 +189,7 @@ int main()
 {
     TestJson();
     TestWebSocketUpgrade();
+    TestHttpResponses();
     TestQr();
     TestSdp();
     return 0;
