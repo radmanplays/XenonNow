@@ -60,6 +60,18 @@ jobs:
           ref: xenon
           path: third_party/imgui-xenon
 
+      - name: Check out pinned XBMC-360 FFmpeg source
+        uses: actions/checkout@v4
+        with:
+          repository: brentdc-nz/XBMC-360
+          ref: 20658be9228c7d433300e498f4fd5804a052a275
+          path: deps/XBMC-360
+
+      - name: Apply low-latency H.264 decoder patches
+        run: |
+          git -C deps/XBMC-360 apply "$GITHUB_WORKSPACE/tools/xbmc360-h264-never-reorder.patch"
+          git -C deps/XBMC-360 apply "$GITHUB_WORKSPACE/tools/xbmc360-h264-slice-batches.patch"
+
       - name: Check out pinned Opus decoder
         uses: actions/checkout@v4
         with:
