@@ -28,6 +28,7 @@ bool gThreadReady = false;
 bool gStopping = false;
 bool gPrimed = false;
 std::deque<Packet> gPackets;
+size_t gQueuedSamples = 0;
 std::vector<int16_t> gPrebuffer;
 AudioStreamStats gStats{};
 OpusDecoder* gDecoder = nullptr;
@@ -117,6 +118,10 @@ void* AudioWorker(void*)
         }
         if (!gPackets.empty()) {
             packet = std::move(gPackets.front());
+            const int queuedSamples = opus_packet_get_nb_samples(packet.bytes.data(),
+                static_cast<opus_int32>(packet.bytes.size()), kRate);
+            if (queuedSamples > 0 && static_cast<size_t>(queuedSamples) <= gQueuedSamples)
+                gQueuedSamples -= static_cast<size_t>(queuedSamples);
             gPackets.pop_front();
             havePacket = true;
         }
@@ -165,6 +170,7 @@ bool AudioStreamStart(std::string& error)
     gNextSequence = 0;
     gLastFrame = kRate / 50;
     gPackets.clear();
+    gQueuedSamples = 0;
     gPrebuffer.clear();
     std::memset(&gStats, 0, sizeof(gStats));
     if (pthread_create(&gThread, nullptr, AudioWorker, nullptr) != 0) {
@@ -182,18 +188,30 @@ bool AudioStreamStart(std::string& error)
 
 void AudioStreamPacket(const unsigned char* payload, size_t length, uint16_t sequence)
 {
-    if (!gThreadReady || !payload || !length)
+    if (!gThreadReady || !payload || !length || length > 1500)
+        return;
+    const int samples = opus_packet_get_nb_samples(payload, static_cast<opus_int32>(length), kRate);
+    if (samples <= 0 || samples > kMaxFrame)
         return;
     Packet packet;
     packet.bytes.assign(payload, payload + length);
     packet.sequence = sequence;
     pthread_mutex_lock(&gLock);
     ++gStats.packets;
+    gQueuedSamples += static_cast<size_t>(samples);
     gPackets.push_back(std::move(packet));
-    while (gPackets.size() > kMaxPackets) {
+    while (!gPackets.empty() && (gPackets.size() > kMaxPackets ||
+           gQueuedSamples > kMaxQueuedSamples)) {
+        const int droppedSamples = opus_packet_get_nb_samples(gPackets.front().bytes.data(),
+            static_cast<opus_int32>(gPackets.front().bytes.size()), kRate);
+        if (droppedSamples > 0 && static_cast<size_t>(droppedSamples) <= gQueuedSamples)
+            gQueuedSamples -= static_cast<size_t>(droppedSamples);
         gPackets.pop_front();
         ++gStats.dropped;
     }
+    const uint32_t queuedMs = static_cast<uint32_t>(gQueuedSamples * 1000 / kRate);
+    if (queuedMs > gStats.queuedMsMax)
+        gStats.queuedMsMax = queuedMs;
     pthread_mutex_unlock(&gLock);
 }
 
@@ -204,7 +222,7 @@ AudioStreamStats AudioStreamGetStats()
         return copy;
     pthread_mutex_lock(&gLock);
     copy = gStats;
-    gStats.queuedMsMax = 0;
+    gStats.queuedMsMax = static_cast<uint32_t>(gQueuedSamples * 1000 / kRate);
     pthread_mutex_unlock(&gLock);
     return copy;
 }
@@ -225,6 +243,7 @@ void AudioStreamStop()
     }
     pthread_mutex_lock(&gLock);
     gPackets.clear();
+    gQueuedSamples = 0;
     pthread_mutex_unlock(&gLock);
     pthread_mutex_destroy(&gLock);
     gLockReady = false;
