@@ -47,7 +47,13 @@ add_library(xenonnow_core STATIC
     "../src/webrtc.cpp"
     "../src/gfn.cpp"
     "../src/net_xsdk.cpp"
-    "../src/ws.cpp")
+    "../src/ws.cpp"
+    "../src/gfn.cpp"
+    "../src/overlay.cpp"
+    ui_xsdk.cpp
+    video_xsdk.cpp
+    audio_compat_xsdk.cpp
+    update_xsdk.cpp)
 target_compile_definitions(xenonnow_core PRIVATE XENONNOW_XSDK=1)
 target_link_libraries(xenonnow_core PUBLIC Opus::opus mbedtls mbedx509 mbedcrypto)
 target_compile_options(xenonnow_core PRIVATE -Wall -Wextra -Werror)
@@ -55,7 +61,7 @@ target_compile_options(xenonnow_core PRIVATE -Wall -Wextra -Werror)
 # Temporary runtime verification app. This is intentionally not named or
 # packaged as the complete XenonNow streaming client.
 add_executable(xenonnow_xsdk_bootstrap
-    main.cpp
+    app_main.cpp
     "${IMGUI_DIR}/backends/imgui_impl_xsdk.cpp")
 target_link_libraries(xenonnow_xsdk_bootstrap PRIVATE xenonnow_core imgui)
 target_compile_options(xenonnow_xsdk_bootstrap PRIVATE -Wall -Wextra -Werror)
