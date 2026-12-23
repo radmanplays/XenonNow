@@ -16,6 +16,7 @@ add_executable(xenonnow_xsdk_bootstrap
     main.cpp
     platform_xsdk.cpp
     audio_xsdk.cpp
+    audio_stream_xsdk.cpp
     "${IMGUI_DIR}/backends/imgui_impl_xsdk.cpp")
 target_link_libraries(xenonnow_xsdk_bootstrap PRIVATE imgui Opus::opus)
 target_compile_options(xenonnow_xsdk_bootstrap PRIVATE -Wall -Wextra -Werror)
