@@ -5,6 +5,13 @@
 #include "../xsdk/tls_xsdk.h"
 
 #include <mbedtls/ssl.h>
+#include <mbedtls/ctr_drbg.h>
+#include <mbedtls/entropy.h>
+#include <mbedtls/error.h>
+#include <arpa/inet.h>
+#include <netdb.h>
+#include <cstdlib>
+#include <cctype>
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
@@ -74,6 +81,175 @@ bool WaitForSocket(int fd, short events, unsigned int timeoutMs)
     return result > 0 && (descriptor.revents & (events | POLLERR | POLLHUP)) != 0;
 }
 } // namespace
+
+namespace {
+mbedtls_ctr_drbg_context gSharedDtlsDrbg;
+bool gSharedDtlsDrbgInitialized = false;
+bool gSharedDtlsDrbgReady = false;
+
+int SharedRandom(void*, unsigned char* output, size_t length)
+{
+    if (!XenonNowXsdk::FillRandom(output, length))
+        return MBEDTLS_ERR_ENTROPY_SOURCE_FAILED;
+    return 0;
+}
+
+bool HasUnsafeProxyCharacter(const std::string& value)
+{
+    for (size_t i = 0; i < value.size(); ++i) {
+        const unsigned char c = static_cast<unsigned char>(value[i]);
+        if (c <= 0x20 || c == 0x7f || c == '/' || c == '\\' || c == '@')
+            return true;
+    }
+    return false;
+}
+} // namespace
+
+bool NetInit()
+{
+    return true;
+}
+
+int OpenSocket(int socketType, int protocol)
+{
+    return ::socket(AF_INET, socketType, protocol);
+}
+
+bool NetResolve(const std::string& host, struct in_addr& address, std::string& error)
+{
+    error.clear();
+    if (host.empty()) {
+        error = "empty host name";
+        return false;
+    }
+    if (inet_pton(AF_INET, host.c_str(), &address) == 1)
+        return true;
+
+    addrinfo hints{};
+    hints.ai_family = AF_INET;
+    hints.ai_socktype = SOCK_DGRAM;
+    addrinfo* result = nullptr;
+    const int status = getaddrinfo(host.c_str(), nullptr, &hints, &result);
+    if (status != 0 || !result) {
+        error = std::string("DNS lookup failed for ") + host + ": " +
+            (status != 0 ? gai_strerror(status) : "no IPv4 address");
+        if (result)
+            freeaddrinfo(result);
+        return false;
+    }
+    const sockaddr_in* resolved = reinterpret_cast<const sockaddr_in*>(result->ai_addr);
+    address = resolved->sin_addr;
+    freeaddrinfo(result);
+    return true;
+}
+
+bool ProxyParse(const std::string& raw, Proxy& proxy, std::string& error)
+{
+    proxy.type = PROXY_NONE;
+    proxy.host.clear();
+    proxy.user.clear();
+    proxy.password.clear();
+    proxy.port = 0;
+    error.clear();
+
+    size_t first = raw.find_first_not_of(" \t\r\n");
+    if (first == std::string::npos)
+        return true;
+    const size_t last = raw.find_last_not_of(" \t\r\n");
+    std::string value = raw.substr(first, last - first + 1);
+    ProxyType type = PROXY_HTTP;
+
+    const size_t scheme = value.find("://");
+    if (scheme != std::string::npos) {
+        std::string name = value.substr(0, scheme);
+        for (size_t i = 0; i < name.size(); ++i)
+            name[i] = static_cast<char>(tolower(static_cast<unsigned char>(name[i])));
+        if (name == "socks5" || name == "socks5h")
+            type = PROXY_SOCKS5;
+        else if (name != "http") {
+            error = "unsupported proxy scheme";
+            return false;
+        }
+        value.erase(0, scheme + 3);
+    }
+
+    while (!value.empty() && value[value.size() - 1] == '/')
+        value.erase(value.size() - 1);
+    const size_t at = value.rfind('@');
+    if (at != std::string::npos) {
+        const std::string credentials = value.substr(0, at);
+        const size_t separator = credentials.find(':');
+        proxy.user = credentials.substr(0, separator);
+        proxy.password = separator == std::string::npos ?
+            std::string() : credentials.substr(separator + 1);
+        value.erase(0, at + 1);
+        if (proxy.user.empty() || proxy.user.size() > 255 || proxy.password.size() > 255) {
+            error = "invalid proxy credentials";
+            return false;
+        }
+    }
+
+    const size_t colon = value.rfind(':');
+    if (colon == std::string::npos || colon == 0 || colon + 1 >= value.size()) {
+        error = "proxy must include host and port";
+        return false;
+    }
+    const std::string portText = value.substr(colon + 1);
+    for (size_t i = 0; i < portText.size(); ++i) {
+        if (portText[i] < '0' || portText[i] > '9') {
+            error = "invalid proxy port";
+            return false;
+        }
+    }
+    char* end = nullptr;
+    const long port = strtol(portText.c_str(), &end, 10);
+    if (!end || *end || port < 1 || port > 65535) {
+        error = "proxy port is out of range";
+        return false;
+    }
+    const std::string host = value.substr(0, colon);
+    if (host.size() > 253 || host.find_first_of("[]") != std::string::npos ||
+        HasUnsafeProxyCharacter(host)) {
+        error = "invalid proxy host";
+        return false;
+    }
+    proxy.type = type;
+    proxy.host = host;
+    proxy.port = static_cast<int>(port);
+    return true;
+}
+
+bool TlsInit()
+{
+    if (gSharedDtlsDrbgReady)
+        return true;
+    if (!gSharedDtlsDrbgInitialized) {
+        mbedtls_ctr_drbg_init(&gSharedDtlsDrbg);
+        gSharedDtlsDrbgInitialized = true;
+    }
+    static const unsigned char personalization[] = "XenonNow DTLS";
+    const int result = mbedtls_ctr_drbg_seed(&gSharedDtlsDrbg, SharedRandom,
+        nullptr, personalization, sizeof(personalization));
+    if (result != 0) {
+        mbedtls_ctr_drbg_free(&gSharedDtlsDrbg);
+        gSharedDtlsDrbgInitialized = false;
+        return false;
+    }
+    gSharedDtlsDrbgReady = true;
+    return true;
+}
+
+void* TlsRandomContext()
+{
+    return TlsInit() ? static_cast<void*>(&gSharedDtlsDrbg) : nullptr;
+}
+
+std::string TlsError(int errorCode)
+{
+    char buffer[128];
+    mbedtls_strerror(errorCode, buffer, sizeof(buffer));
+    return std::string(buffer);
+}
 
 struct TlsConnection {
     XenonNowXsdk::TlsClient client;
