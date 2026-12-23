@@ -7,10 +7,10 @@ namespace {
 int16_t pendingStereo[XSDK_AUDIO_FRAME_SAMPLES * 2];
 size_t pendingSamples = 0;
 
-bool QueueFrame()
+bool QueueFrame(uint32_t timeoutMs)
 {
     float* output = nullptr;
-    if (!NT_SUCCESS(xsdk_audio_next_frame(100, &output)) || !output)
+    if (!NT_SUCCESS(xsdk_audio_next_frame(timeoutMs, &output)) || !output)
         return false;
     for (size_t i = 0; i < XSDK_AUDIO_FRAME_SAMPLES; ++i) {
         output[XSDK_AUDIO_FRONT_LEFT * XSDK_AUDIO_FRAME_SAMPLES + i] =
@@ -36,7 +36,6 @@ bool OpenAudioOutput(uint32_t framesAhead)
 
 bool SubmitStereoPcm16(const int16_t* samples, size_t frameCount, uint32_t timeoutMs)
 {
-    (void)timeoutMs;
     if (!samples && frameCount)
         return false;
     size_t offset = 0;
@@ -49,7 +48,7 @@ bool SubmitStereoPcm16(const int16_t* samples, size_t frameCount, uint32_t timeo
         }
         pendingSamples += count;
         offset += count;
-        if (pendingSamples == XSDK_AUDIO_FRAME_SAMPLES && !QueueFrame())
+        if (pendingSamples == XSDK_AUDIO_FRAME_SAMPLES && !QueueFrame(timeoutMs))
             return false;
     }
     return true;
