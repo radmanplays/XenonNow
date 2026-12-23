@@ -60,6 +60,7 @@ add_library(xenonnow_core STATIC
     audio_compat_xsdk.cpp
     update_xsdk.cpp)
 target_compile_definitions(xenonnow_core PRIVATE XENONNOW_XSDK=1)
+target_include_directories(xenonnow_core PRIVATE "${IMGUI_DIR}" "${IMGUI_DIR}/backends")
 target_link_libraries(xenonnow_core PUBLIC Opus::opus mbedtls mbedx509 mbedcrypto)
 target_compile_options(xenonnow_core PRIVATE -Wall -Wextra -Werror)
 
