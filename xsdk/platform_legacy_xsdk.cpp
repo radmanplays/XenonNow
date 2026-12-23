@@ -80,18 +80,18 @@ HANDLE CreateThread(void*, size_t stackSize, LPTHREAD_START_ROUTINE start,
                     LPVOID context, DWORD flags, DWORD*)
 {
     if (!start)
-        return nullptr;
+        return 0;
     XsdkThreadHandle* handle = new (std::nothrow) XsdkThreadHandle{};
     if (!handle)
-        return nullptr;
+        return 0;
     if (pthread_mutex_init(&handle->mutex, nullptr) != 0) {
         delete handle;
-        return nullptr;
+        return 0;
     }
     if (pthread_cond_init(&handle->condition, nullptr) != 0) {
         pthread_mutex_destroy(&handle->mutex);
         delete handle;
-        return nullptr;
+        return 0;
     }
     handle->start = start;
     handle->context = context;
@@ -107,7 +107,7 @@ HANDLE CreateThread(void*, size_t stackSize, LPTHREAD_START_ROUTINE start,
     pthread_attr_destroy(&attributes);
     if (result != 0) {
         DestroyThreadHandle(handle);
-        return nullptr;
+        return 0;
     }
     return static_cast<HANDLE>(reinterpret_cast<uintptr_t>(handle));
 }
@@ -150,7 +150,8 @@ DWORD WaitForSingleObject(HANDLE value, DWORD milliseconds)
     pthread_mutex_unlock(&handle->mutex);
     if (completed)
         return WAIT_OBJECT_0;
-    return result == ETIMEDOUT ? WAIT_TIMEOUT : WAIT_TIMEOUT;
+    (void)result;
+    return WAIT_TIMEOUT;
 }
 
 BOOL CloseHandle(HANDLE value)
