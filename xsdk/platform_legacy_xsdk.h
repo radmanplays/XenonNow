@@ -44,7 +44,7 @@ struct XINPUT_GAMEPAD {
 int XsdkSetSockOpt(int socketFd, int level, int option,
                    const char* value, socklen_t valueLength);
 int XsdkGetSockOpt(int socketFd, int level, int option,
-                   char* value, socklen_t* valueLength);
+                   char* value, int* valueLength);
 int XsdkSelect(int ignoredNfds, fd_set* readSet, fd_set* writeSet,
                fd_set* errorSet, timeval* timeout);
 int XsdkIoctlSocket(int socketFd, long command, unsigned long* value);
