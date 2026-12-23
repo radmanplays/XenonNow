@@ -19,9 +19,201 @@
 #include <unistd.h>
 #include <sys/socket.h>
 #include <poll.h>
+#include <time.h>
+#include <new>
 #include <sys/time.h>
 #include <fcntl.h>
 
+
+struct XsdkThreadHandle {
+    pthread_t native;
+    pthread_mutex_t mutex;
+    pthread_cond_t condition;
+    LPTHREAD_START_ROUTINE start;
+    LPVOID context;
+    bool released;
+    bool completed;
+    bool autoFree;
+};
+
+namespace {
+void DestroyThreadHandle(XsdkThreadHandle* handle)
+{
+    pthread_cond_destroy(&handle->condition);
+    pthread_mutex_destroy(&handle->mutex);
+    delete handle;
+}
+
+void* XsdkThreadMain(void* opaque)
+{
+    XsdkThreadHandle* handle = static_cast<XsdkThreadHandle*>(opaque);
+    pthread_mutex_lock(&handle->mutex);
+    while (!handle->released)
+        pthread_cond_wait(&handle->condition, &handle->mutex);
+    pthread_mutex_unlock(&handle->mutex);
+
+    handle->start(handle->context);
+
+    pthread_mutex_lock(&handle->mutex);
+    handle->completed = true;
+    const bool release = handle->autoFree;
+    pthread_cond_broadcast(&handle->condition);
+    pthread_mutex_unlock(&handle->mutex);
+    if (release)
+        DestroyThreadHandle(handle);
+    return nullptr;
+}
+
+void DeadlineFromNow(DWORD milliseconds, timespec& deadline)
+{
+    clock_gettime(CLOCK_REALTIME, &deadline);
+    deadline.tv_sec += milliseconds / 1000;
+    deadline.tv_nsec += static_cast<long>(milliseconds % 1000) * 1000000L;
+    if (deadline.tv_nsec >= 1000000000L) {
+        ++deadline.tv_sec;
+        deadline.tv_nsec -= 1000000000L;
+    }
+}
+} // namespace
+
+HANDLE CreateThread(void*, size_t stackSize, LPTHREAD_START_ROUTINE start,
+                    LPVOID context, DWORD flags, DWORD*)
+{
+    if (!start)
+        return nullptr;
+    XsdkThreadHandle* handle = new (std::nothrow) XsdkThreadHandle{};
+    if (!handle)
+        return nullptr;
+    if (pthread_mutex_init(&handle->mutex, nullptr) != 0) {
+        delete handle;
+        return nullptr;
+    }
+    if (pthread_cond_init(&handle->condition, nullptr) != 0) {
+        pthread_mutex_destroy(&handle->mutex);
+        delete handle;
+        return nullptr;
+    }
+    handle->start = start;
+    handle->context = context;
+    handle->released = (flags & CREATE_SUSPENDED) == 0;
+    handle->completed = false;
+    handle->autoFree = false;
+
+    pthread_attr_t attributes;
+    pthread_attr_init(&attributes);
+    if (stackSize >= static_cast<size_t>(PTHREAD_STACK_MIN))
+        pthread_attr_setstacksize(&attributes, stackSize);
+    const int result = pthread_create(&handle->native, &attributes, XsdkThreadMain, handle);
+    pthread_attr_destroy(&attributes);
+    if (result != 0) {
+        DestroyThreadHandle(handle);
+        return nullptr;
+    }
+    return handle;
+}
+
+DWORD ResumeThread(HANDLE handle)
+{
+    if (!handle)
+        return static_cast<DWORD>(-1);
+    pthread_mutex_lock(&handle->mutex);
+    const bool wasSuspended = !handle->released;
+    handle->released = true;
+    pthread_cond_broadcast(&handle->condition);
+    pthread_mutex_unlock(&handle->mutex);
+    return wasSuspended ? 1U : 0U;
+}
+
+DWORD WaitForSingleObject(HANDLE handle, DWORD milliseconds)
+{
+    if (!handle)
+        return WAIT_TIMEOUT;
+    pthread_mutex_lock(&handle->mutex);
+    int result = 0;
+    if (milliseconds == INFINITE) {
+        while (!handle->completed && result == 0)
+            result = pthread_cond_wait(&handle->condition, &handle->mutex);
+    } else {
+        timespec deadline{};
+        DeadlineFromNow(milliseconds, deadline);
+        while (!handle->completed && result == 0)
+            result = pthread_cond_timedwait(&handle->condition, &handle->mutex, &deadline);
+    }
+    const bool completed = handle->completed;
+    pthread_mutex_unlock(&handle->mutex);
+    if (completed)
+        return WAIT_OBJECT_0;
+    return result == ETIMEDOUT ? WAIT_TIMEOUT : WAIT_TIMEOUT;
+}
+
+BOOL CloseHandle(HANDLE handle)
+{
+    if (!handle)
+        return FALSE;
+    pthread_mutex_lock(&handle->mutex);
+    if (handle->completed) {
+        pthread_mutex_unlock(&handle->mutex);
+        pthread_join(handle->native, nullptr);
+        DestroyThreadHandle(handle);
+    } else {
+        handle->autoFree = true;
+        pthread_mutex_unlock(&handle->mutex);
+        pthread_detach(handle->native);
+    }
+    return TRUE;
+}
+
+void XSetThreadProcessor(HANDLE, int)
+{
+    // XSDK exposes no affinity API for the POSIX thread backend.
+}
+
+void InitializeCriticalSection(CRITICAL_SECTION* section)
+{
+    if (section)
+        pthread_mutex_init(section, nullptr);
+}
+
+void DeleteCriticalSection(CRITICAL_SECTION* section)
+{
+    if (section)
+        pthread_mutex_destroy(section);
+}
+
+void EnterCriticalSection(CRITICAL_SECTION* section)
+{
+    if (section)
+        pthread_mutex_lock(section);
+}
+
+void LeaveCriticalSection(CRITICAL_SECTION* section)
+{
+    if (section)
+        pthread_mutex_unlock(section);
+}
+
+LONG InterlockedIncrement(volatile LONG* value)
+{
+    return value ? __sync_add_and_fetch(value, 1) : 0;
+}
+
+DWORD XInputGetState(DWORD userIndex, XINPUT_STATE* state)
+{
+    if (!state)
+        return ERROR_DEVICE_NOT_CONNECTED;
+    XenonNowXsdk::ControllerState controller{};
+    if (!XenonNowXsdk::PollController(userIndex, controller))
+        return ERROR_DEVICE_NOT_CONNECTED;
+    state->dwPacketNumber = controller.packetNumber;
+    state->Gamepad.wButtons = controller.buttons;
+    state->Gamepad.bLeftTrigger = controller.leftTrigger;
+    state->Gamepad.bRightTrigger = controller.rightTrigger;
+    state->Gamepad.sThumbLX = controller.leftX;
+    state->Gamepad.sThumbLY = controller.leftY;
+    state->Gamepad.sThumbRX = controller.rightX;
+    state->Gamepad.sThumbRY = controller.rightY;
+    return ERROR_SUCCESS;
+}
 
 int XsdkSetSockOpt(int socketFd, int level, int option,
                    const char* value, socklen_t valueLength)
