@@ -6,6 +6,7 @@
 #include "../xsdk/platform_legacy_xsdk.h"
 #include "../xsdk/platform_xsdk.h"
 #include <strings.h>
+#define _stricmp strcasecmp
 #else
 #include "net.h"
 #endif
