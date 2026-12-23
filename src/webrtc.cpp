@@ -254,7 +254,7 @@ bool SetupSocks5Udp(Media* m, const Proxy& proxy, IN_ADDR& proxyAddress, IN_ADDR
 	memset(&server, 0, sizeof(server));
 	server.sin_family = AF_INET;
 	server.sin_addr = proxyAddress;
-	server.sin_port = htons((u_short)proxy.port);
+	server.sin_port = htons((uint16_t)proxy.port);
 	if (connect(m->controlSocket, (sockaddr*)&server, sizeof(server)) == SOCKET_ERROR) {
 		char message[128];
 		_snprintf(message, sizeof(message), "couldn't connect to SOCKS5 proxy (%d)", WSAGetLastError());
@@ -322,7 +322,7 @@ bool SetupSocks5Udp(Media* m, const Proxy& proxy, IN_ADDR& proxyAddress, IN_ADDR
 	udpLocal.sin_addr = bindAddress;
 	for (int attempt = 0; attempt < 20; attempt++) {
 		m->localPort = 50000 + (random + attempt * 7) % 10000;
-		udpLocal.sin_port = htons((u_short)m->localPort);
+		udpLocal.sin_port = htons((uint16_t)m->localPort);
 		if (bind(m->socket, (sockaddr*)&udpLocal, sizeof(udpLocal)) == 0)
 			break;
 		m->localPort = 0;
@@ -349,7 +349,7 @@ bool SetupSocks5Udp(Media* m, const Proxy& proxy, IN_ADDR& proxyAddress, IN_ADDR
 			return false;
 		}
 		memcpy(&m->relay.sin_addr, reply, 4);
-		m->relay.sin_port = htons((u_short)((reply[4] << 8) | reply[5]));
+		m->relay.sin_port = htons((uint16_t)((reply[4] << 8) | reply[5]));
 	} else if (reply[3] == 3) {
 		if (!SocketReceiveAll(m->controlSocket, reply, 1)) {
 			error = "incomplete SOCKS5 UDP relay host";
@@ -363,7 +363,7 @@ bool SetupSocks5Udp(Media* m, const Proxy& proxy, IN_ADDR& proxyAddress, IN_ADDR
 		std::string host((const char*)reply, n);
 		if (!NetResolve(host, m->relay.sin_addr, error))
 			return false;
-		m->relay.sin_port = htons((u_short)((reply[n] << 8) | reply[n + 1]));
+		m->relay.sin_port = htons((uint16_t)((reply[n] << 8) | reply[n + 1]));
 	} else {
 		error = "SOCKS5 returned an unsupported IPv6 UDP relay address";
 		return false;
@@ -1397,7 +1397,7 @@ Media* MediaCreate(const std::string& streamProxy, std::string& error) {
 		local.sin_addr.s_addr = INADDR_ANY;
 		for (int attempt = 0; attempt < 20; attempt++) {
 			m->localPort = 50000 + (random + attempt * 7) % 10000;
-			local.sin_port = htons((u_short)m->localPort);
+			local.sin_port = htons((uint16_t)m->localPort);
 			if (bind(m->socket, (sockaddr*)&local, sizeof(local)) == 0)
 				break;
 			m->localPort = 0;
@@ -1411,7 +1411,7 @@ Media* MediaCreate(const std::string& streamProxy, std::string& error) {
 	// A video keyframe arrives as one burst, ask for room for several
 	int wanted = 1024 * 1024;
 	setsockopt(m->socket, SOL_SOCKET, SO_RCVBUF, (const char*)&wanted, sizeof(wanted));
-	u_long nonBlocking = 1;
+	unsigned long nonBlocking = 1;
 	ioctlsocket(m->socket, FIONBIO, &nonBlocking);
 	int bufferSize = 0, optionLength = sizeof(bufferSize);
 	getsockopt(m->socket, SOL_SOCKET, SO_RCVBUF, (char*)&bufferSize, &optionLength);
@@ -1445,7 +1445,7 @@ void MediaSetTarget(Media* m, IN_ADDR address, int port) {
 	memset(&m->target, 0, sizeof(m->target));
 	m->target.sin_family = AF_INET;
 	m->target.sin_addr = address;
-	m->target.sin_port = htons((u_short)port);
+	m->target.sin_port = htons((uint16_t)port);
 	if (!m->haveTarget)
 		m->iceStart = Ms();
 	m->haveTarget = true;
@@ -1547,7 +1547,7 @@ bool MediaPoll(Media* m, unsigned int timeoutMs) {
 					memset(&source, 0, sizeof(source));
 					source.sin_family = AF_INET;
 					memcpy(&source.sin_addr, buffer + 4, 4);
-					source.sin_port = htons((u_short)Get16(buffer + 8));
+					source.sin_port = htons((uint16_t)Get16(buffer + 8));
 					memmove(buffer, buffer + 10, received - 10);
 					received -= 10;
 					from = source;
