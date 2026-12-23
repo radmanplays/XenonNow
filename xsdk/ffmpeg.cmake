@@ -40,8 +40,7 @@ list(REMOVE_DUPLICATES FFMPEG_AVCODEC_SOURCES)
 
 add_library(ffmpeg_avutil STATIC ${FFMPEG_AVUTIL_SOURCES})
 target_include_directories(ffmpeg_avutil PUBLIC
-    "${FFMPEG_ROOT}"
-    "${FFMPEG_VCPROJ}/external/include")
+    "${FFMPEG_ROOT}")
 target_compile_definitions(ffmpeg_avutil PRIVATE
     _XBOX WIN32 NDEBUG HAVE_AV_CONFIG_H XENONNOW_XSDK)
 target_compile_options(ffmpeg_avutil PRIVATE
@@ -51,7 +50,6 @@ target_compile_options(ffmpeg_avutil PRIVATE
 add_library(ffmpeg_avcodec STATIC ${FFMPEG_AVCODEC_SOURCES})
 target_include_directories(ffmpeg_avcodec PUBLIC
     "${FFMPEG_ROOT}"
-    "${FFMPEG_VCPROJ}/external/include"
     "${FFMPEG_VCPROJ}/external/zlib")
 target_compile_definitions(ffmpeg_avcodec PRIVATE
     _XBOX WIN32 NDEBUG HAVE_AV_CONFIG_H XENONNOW_XSDK)
